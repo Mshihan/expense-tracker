@@ -166,7 +166,7 @@ function bellList(close) {
     }
     if (a.kind === 'month') {
       const { left, income, out } = C.summary(a.m, today);
-      return row(mark('calendar', left < 0 ? 'red' : 'saving'), `${C.monthLabel(a.m).split(' ')[0]}: ${C.fmtRs(Math.abs(left))} ${left < 0 ? 'overspent' : 'left'}`, `${C.fmtRs(income)} came in, ${C.fmtRs(out)} went out`, () => { sawMonth(a.m); setMonth(a.m.id); go('insights'); },
+      return row(mark('calendar', left < 0 ? 'red' : 'saving'), `${C.monthLabel(a.m).split(' ')[0]}: ${C.fmtRs(Math.abs(left))} ${left < 0 ? 'overspent' : 'left'}`, `${C.fmtRs(income)} came in, ${C.fmtRs(out)} went out`, () => { sawMonth(a.m); setMonth(a.m.id); go('insights'); openReport(a.m); },
         h('button', { class: 'icon-btn', 'aria-label': `Hide the summary of ${C.monthLabel(a.m)}`, onclick: () => { close(); sawMonth(a.m); } }, icon('close')));
     }
     if (a.kind === 'bank') return row(mark('cash', 'saving'), `${plural(a.n, 'bank message')} to check`, 'Tap to add as entries', () => { go('home'); document.querySelector('.bank')?.scrollIntoView({ block: 'center' }); });
@@ -405,8 +405,44 @@ export function insights() {
   const today = C.todayStr(), prev = all[all.indexOf(m) - 1];
   const views = { days: () => daysView(m, today), categories: () => categoriesView(m, prev, today), months: () => monthsView(all, m, today) };
   return [head('Insights', monthNav(all, m)), h('div', { class: 'body' }, flowCard(m, prev, today),
+    m.entries.length > 0 && list(h('button', { class: 'more', onclick: () => openReport(m) }, icon('table'), `${C.monthName(m.year, m.month)} report`)),
     seg('Show', [['days', 'Days'], ['categories', 'Categories'], ['months', 'Months']], ui.insight, (v) => { ui.insight = v; redraw(); }),
     views[ui.insight]())];
+}
+
+/** One month on one page: what stands out, where the money went, and how that compares with a usual month. */
+function openReport(m) {
+  const all = S.months(), today = C.todayStr(), r = C.report(all, m, today), { s } = r, name = C.monthName(m.year, m.month);
+  const usual = r.months > 1 ? `your last ${r.months} months` : 'the month before';
+  const versus = (more, than) => (Math.abs(more) < 1 ? `same as ${than}` : `${whole(Math.abs(more))} ${more > 0 ? 'more' : 'less'} than ${than}`);
+  const point = (pic, text, small) => h('div', { class: 'row' }, pic, h('span', { class: 'grow' }, h('span', { class: 'label' }, text), small && h('small', null, small)));
+  const over = r.budgets.filter((b) => b.over), top = Math.max(1, ...r.weeks.map((w) => w.spent)), n = (date) => Number(date.slice(8));
+  const points = [
+    r.change && !r.open && point(mark(catIcon(r.change.key), colorOf(r.change.key)), `${r.change.label} ${r.change.more > 0 ? 'went up' : 'came down'} most`, `${whole(r.change.amount)}, ${versus(r.change.more, 'usual')}`),
+    r.average > 0 && point(mark('calendar', 'slate'), `${whole(r.average)} on an average day`, r.usualDay === null ? 'Day-to-day spending' : versus(C.round2(r.average - r.usualDay), `in ${usual}`)),
+    r.budgets.length > 0 && point(mark(over.length ? 'other' : 'check', over.length ? 'red' : 'saving'), over.length ? `${plural(over.length, 'budget')} went over` : `${r.open ? 'No budget is over' : 'Every budget held'}`,
+      over.length ? over.map((b) => `${b.p.label} by ${whole(-b.p.remaining)}`).join(', ') : `${plural(r.budgets.length, 'budget')}, ${whole(C.sum(r.budgets.map((b) => ({ amount: b.p.remaining }))))} not used`),
+  ].filter(Boolean);
+  openSheet(`${name} report`, () => h('div', { class: 'sheet-body report' },
+    !m.entries.length ? h('p', { class: 'empty' }, `Nothing is logged in ${name} yet.`) : [
+      r.open && h('p', { class: 'soft' }, `${name} so far, with ${plural(s.daysLeft, 'day')} to go.`),
+      flowCard(m, all[all.indexOf(m) - 1], today),
+      points.length > 0 && section('What stands out', list(points)),
+      r.parts.length > 0 && section(r.ofIncome ? 'Of every Rs 100 that came in' : 'Of every Rs 100 you spent', h('div', { class: 'card stack' },
+        h('div', { class: 'split tall', 'aria-hidden': 'true' }, r.parts.map((p) => h('i', { class: catClass(p.key), vars: { w: p.share } }))),
+        h('ul', { class: 'hundred' }, r.parts.map((p) => h('li', { class: catClass(p.key) }, h('i'), h('span', { class: 'grow clip' }, p.label), h('b', { class: p.key === 'left' && 'in' }, p.of100 ? `Rs ${p.of100}` : 'under Rs 1')))))),
+      r.rows.length > 0 && section('Every category', r.months > 0 && h('p', { class: 'soft' }, `Usual is the average of ${usual}.`), list(r.rows.map((x) => h('div', { class: 'row' }, mark(catIcon(x.key), colorOf(x.key)),
+        h('span', { class: 'grow' }, h('span', { class: 'clip' }, x.label), x.usual !== null && h('small', null, `Usually ${whole(x.usual)}`)),
+        h('span', { class: 'figure' }, h('span', { class: 'num' }, whole(x.amount)), x.usual !== null && !r.open && h('small', null, Math.abs(x.more) < 1 ? 'the same' : `${whole(Math.abs(x.more))} ${x.more > 0 ? 'more' : 'less'}`)))))),
+      r.weeks.length > 1 && r.average > 0 && section('Week by week', h('div', { class: 'card stack' }, h('p', { class: 'soft' }, 'Day-to-day spending'), h('ul', { class: 'cols week' }, r.weeks.map((w) => h('li', { class: `col ${w.spent === top ? 'top' : ''}` },
+        h('span', { class: 'col-plot', 'aria-hidden': 'true' }, h('span', null, h('i', { class: 'col-one', vars: { v: w.spent / top } }))), h('span', { class: 'col-val' }, C.fmtShort(w.spent)), h('span', { class: 'col-name' }, w.from === w.to ? n(w.from) : `${n(w.from)}–${n(w.to)}`)))),
+        h('p', { class: 'soft' }, `${r.top ? `The highest day was ${longDay(r.top.date)}, ${whole(r.top.spent).replace(' ', '\u00a0')}. ` : ''}${r.quiet ? `${plural(r.quiet, 'day')} of ${r.days} had no spending.` : 'Every day had some spending.'}`))),
+      r.biggest.length > 0 && section('Biggest payments', list(r.biggest.map((e) => h('div', { class: 'row' }, activityMark(e.activity, e.key), h('span', { class: 'grow' }, h('span', { class: 'clip' }, C.nameOf(e)), h('small', null, C.fmtDate(e.date, { weekday: 'short', day: 'numeric', month: 'short' }))), h('span', { class: 'num' }, whole(e.amount)))))),
+      r.often.length > 0 && section('Small things that add up', list(r.often.map((a) => h('div', { class: 'row' }, activityMark(a.label, a.key), h('span', { class: 'grow' }, h('span', { class: 'clip' }, a.label), h('small', null, `${a.count} times, about ${whole(a.amount / a.count)} each`)), h('span', { class: 'num' }, whole(a.amount)))))),
+      r.budgets.length > 0 && section('Budgets', h('div', { class: 'card' }, r.budgets.map(({ p, spent, over: gone }) => h('div', { class: 'cmp' },
+        h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, p.label), h('span', { class: `num ${gone ? 'over' : 'in'}` }, gone ? `${whole(-p.remaining)} over` : `${whole(p.remaining)} left`)),
+        meter(catClass(p.tracks), spent, p.amount), h('small', null, `${whole(spent)} of ${whole(p.amount)}`))))),
+    ]));
 }
 
 /* ---------- plan ---------- */

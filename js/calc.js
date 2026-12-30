@@ -245,6 +245,42 @@ export function pace(month, today) {
   return { average: days.length ? round2(total / days.length) : 0, top };
 }
 
+/** Whole numbers that add up to exactly 100: the largest remainders are rounded up. */
+export function outOf100(shares) {
+  const floors = shares.map((s) => Math.floor(s * 100 + 1e-9)), order = shares.map((s, i) => [s * 100 - floors[i], i]).sort((a, b) => b[0] - a[0]);
+  let spare = 100 - floors.reduce((a, b) => a + b, 0);
+  for (const [, i] of order) if (spare-- > 0) floors[i]++;
+  return floors;
+}
+
+/** The figures of the monthly report. "Usual" is the average of up to three months before, null when there are none. */
+export function report(months, month, today) {
+  const s = summary(month, today), t = totals(month), cyc = cycle(month, today), past = cyc.days.filter((d) => !d.future);
+  const before = months.slice(0, months.indexOf(month)).filter((m) => m.entries.some((e) => e.key !== 'income')).slice(-3);
+  const usualOf = (value) => (before.length ? round2(before.reduce((sum, m) => sum + value(m), 0) / before.length) : null);
+  const rows = month.categories.filter((c, i, all) => c.key !== 'income' && all.findIndex((x) => x.key === c.key) === i).map(({ key, label }) => {
+    const amount = t[key] || 0, usual = usualOf((m) => totals(m)[key] || 0);
+    return { key, label, amount, usual, more: usual === null ? 0 : round2(amount - usual) };
+  }).filter((r) => r.amount > 0 || r.usual > 0).sort((a, b) => b.amount - a.amount);
+  const parts = rows.filter((r) => r.amount > 0).map(({ key, label, amount }) => ({ key, label, amount }));
+  if (s.left > 0) parts.push({ key: 'left', label: 'Money left', amount: s.left });
+  const whole = sum(parts), hundred = whole > 0 ? outOf100(parts.map((p) => p.amount / whole)) : [];
+  const weeks = [];
+  for (let i = 0; i < past.length; i += 7) { const days = past.slice(i, i + 7); weeks.push({ from: days[0].date, to: days.at(-1).date, spent: round2(days.reduce((n, d) => n + d.spent, 0)) }); }
+  const { average, top } = pace(month, today);
+  return {
+    s, rows, weeks, average, top, months: before.length,
+    open: s.daysLeft > 1, // still running, so its totals cannot be held against whole months
+    usualDay: usualOf((m) => pace(m, today).average), quiet: past.filter((d) => !d.spent).length, days: past.length,
+    parts: parts.map((p, i) => ({ ...p, share: p.amount / whole, of100: hundred[i] })), ofIncome: s.left >= 0 && s.income > 0,
+    change: rows.filter((r) => isDayKey(r.key) && Math.abs(r.more) >= 1).sort((a, b) => Math.abs(b.more) - Math.abs(a.more))[0],
+    biggest: month.entries.filter((e) => e.key !== 'income' && e.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 5),
+    often: topActivities(month, Infinity).filter((a) => a.count >= 5 && a.amount / a.count < average / 2).slice(0, 3), // small next to an average day
+    budgets: budgetsOf(month).filter((p) => isDayKey(p.tracks) && p.amount > 0).map((p) => ({ p, spent: round2(p.amount - p.remaining), over: p.remaining < -0.005 }))
+      .sort((a, b) => a.p.remaining / a.p.amount - b.p.remaining / b.p.amount),
+  };
+}
+
 /** Everything about one day of a month: what went out and came in, and how the day-to-day part compares with the other days. */
 export function dayInsight(month, date, today) {
   const past = cycle(month, today).days.filter((d) => !d.future), entries = month.entries.filter((e) => e.date === date);
