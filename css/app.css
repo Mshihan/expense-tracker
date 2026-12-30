@@ -204,6 +204,8 @@ i { font-style: normal; }
 .tick-btn { width: 44px; min-height: 60px; display: grid; place-items: center start; flex: none; }
 .pay-open { flex: 1; min-width: 0; min-height: 60px; display: flex; align-items: center; gap: 10px; text-align: left; }
 .pay-open .icon, .budget .icon { width: 18px; color: var(--soft); flex: none; }
+.bank .raw { margin-top: 4px; }
+.bank .pay-open { padding: 10px 0; }
 .row.add { font-weight: 600; }
 .budget { display: block; width: 100%; text-align: left; border-bottom: 1px solid var(--line); }
 .budget .cmp-top { align-items: center; }

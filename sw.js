@@ -4,7 +4,7 @@
 const CACHE = 'shell';
 const SHELL = [
   './', 'manifest.webmanifest', 'css/theme.css', 'css/app.css',
-  'js/boot.js', 'js/calc.js', 'js/charts.js', 'js/demo.js', 'js/dom.js', 'js/entry.js', 'js/main.js',
+  'js/bank.js', 'js/boot.js', 'js/calc.js', 'js/charts.js', 'js/demo.js', 'js/dom.js', 'js/entry.js', 'js/main.js',
   'js/queue.js', 'js/screens.js', 'js/store.js', 'js/suggest.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ].map((p) => new URL(p, self.registration.scope).href);

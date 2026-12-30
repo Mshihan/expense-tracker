@@ -5,6 +5,8 @@ import * as S from './store.js';
 import { liveTarget, REJECTED } from './queue.js';
 import { cycleStrip, ring, heatmap, splitBar, meter, monthColumns } from './charts.js';
 import { openEntry, saved } from './entry.js';
+import { readMessage, alreadyLogged } from './bank.js';
+import { learn } from './suggest.js';
 
 /** What the user is looking at. Not saved: every launch starts on the newest month. */
 export const ui = { monthId: null, day: null, ringScope: 'day', query: '', filter: null, guide: false };
@@ -74,6 +76,42 @@ function entryRow(e, m, showDate) {
 
 const seg = (label, options, value, onPick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
   options.map(([v, text]) => h('button', { 'aria-pressed': String(v === value), onclick: () => onPick(v) }, text)));
+
+/** Payments the bank texted about that are not logged yet. */
+function bankList(all, m) {
+  const waiting = S.bankWaiting();
+  if (!waiting.length) return null;
+  const today = C.todayStr(), learned = learn(all, today);
+  return section('From your bank', h('p', { class: 'soft' }, `${plural(waiting.length, 'message')} to check. Tap one to add it.`),
+    h('div', { class: 'list' }, waiting.slice(0, 5).map((msg) => {
+      const s = readMessage(msg, learned), twin = alreadyLogged(s, all);
+      const { amount, activity, key, date } = s;
+      const note = s.failed ? 'Looks declined, so maybe nothing was paid' : twin ? `Looks logged already: ${C.nameOf(twin)}` : '';
+      return h('div', { class: 'row pay bank' },
+        h('button', { class: 'pay-open', onclick: () => openEntry(null, C.addTarget(all, m, date)?.id, { amount: amount ?? '', activity, key, date }, (done) => S.bankDone(msg.id, done)) },
+          h('span', { class: 'grow' }, h('span', { class: 'label' }, activity || 'Payment'),
+            h('small', null, `${s.bank}, ${C.dayTitle(date, today)}`), note && h('small', null, h('em', null, note)), h('small', { class: 'raw' }, msg.text)),
+          h('span', { class: `num ${key === 'income' ? 'in' : ''}` }, amount == null ? s.foreign : `${key === 'income' ? '+' : ''}${C.fmtRs(amount)}`)),
+        h('button', { class: 'icon-btn', 'aria-label': `Ignore ${activity || 'this message'}`, onclick: () => { S.bankDone(msg.id); toast('Ignored', { label: 'Undo', run: () => S.bankDone(msg.id, false) }); } }, icon('close')));
+    })),
+    waiting.length > 5 && h('p', { class: 'soft' }, `${waiting.length - 5} more after these.`));
+}
+
+/** How to let the iPhone pass bank texts on. The key can only add messages. */
+function bankSetup() {
+  const copy = (label, value) => h('button', { class: 'btn small quiet', onclick: async () => {
+    try { await navigator.clipboard.writeText(value); toast(`${label} copied`); } catch { toast('Copying was not allowed.'); }
+  } }, `Copy ${label.toLowerCase()}`);
+  return section('Bank messages', h('p', { class: 'soft' }, 'Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
+    h('div', { class: 'steps' }, h('details', null, h('summary', null, 'Set it up on this iPhone'), h('ol', null,
+      h('li', null, 'Open Shortcuts, then Automation, then New Automation, and choose Message.'),
+      h('li', null, 'In Message Contains, type a word that is in every text from the bank, such as its name. Choose Run Immediately, then Next.'),
+      h('li', null, 'Choose New Blank Automation and add the action Get Contents of URL. Paste the address as the URL.'),
+      h('li', null, 'Open its details. Set Method to POST and Request Body to JSON.'),
+      h('li', null, 'Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.'),
+      h('li', null, 'Tap Done. Repeat for the other bank.')),
+      h('div', { class: 'pair' }, copy('Address', S.state.conn.u), copy('Key', S.state.bank.key)))));
+}
 
 function notices(all, m) {
   const out = [];
@@ -169,7 +207,7 @@ export function home() {
 
   const latest = C.groupByDay(m.entries.filter(cyc.near)) // a mistyped year must not stay on top forever
     .flatMap((g) => g.entries).slice(0, 5);
-  return [slab, h('div', { class: 'body' }, notices(all, m), pay, where, flow, heat,
+  return [slab, h('div', { class: 'body' }, notices(all, m), bankList(all, m), pay, where, flow, heat,
     section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'text-btn', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
       : h('p', { class: 'empty' }, 'Nothing logged yet. Tap + to add the first entry.')))];
 }
@@ -416,6 +454,7 @@ function settingsBody() {
       h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name)))),
     broken.length > 0 && section('Totals that miss rows', h('p', { class: 'soft' }, 'The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
       h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small', onclick: fix(m) }, 'Fix'))))),
+    !S.isDemo() && S.state.bank.key && bankSetup(),
     section('Faster logging', h('p', { class: 'soft' }, 'This address opens straight on the add sheet. Use it in an iPhone shortcut and give the shortcut to Back Tap. iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.'), h('p', { class: 'address' }, new URL('#add', location.href.split('#')[0]).href)),
     !S.isDemo() && h('button', { class: 'text-btn danger', onclick: () => openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
       h('p', null, state.queue.length ? `${plural(state.queue.length, 'change')} not yet in the sheet will be lost. Everything already in the sheet stays there.` : 'Your sheet is not changed. The copy on this phone is removed.'),

@@ -19,8 +19,8 @@ export function saved(text, ...actions) {
   else toast(text, ...actions);
 }
 
-/** With an `entry` it edits; without one it adds to that month, `preset` = { amount, activity, key } already filled in. */
-export function openEntry(entry, monthId, preset) {
+/** With an `entry` it edits; without one it adds to that month, `preset` = { amount, activity, key, date } already filled in. `onLogged(true | false)`: saved | undone. */
+export function openEntry(entry, monthId, preset, onLogged) {
   const all = months();
   if (open || !all.length) return;
   open = true;
@@ -30,7 +30,7 @@ export function openEntry(entry, monthId, preset) {
     expr: String((entry || preset)?.amount ?? ''), fresh: Boolean(entry || preset),
     activity: (entry || preset)?.activity?.trim() || '', key: (entry || preset)?.key || null, chosen: Boolean((entry || preset)?.key),
     only: entry || preset?.activity ? null : preset?.key, // suggestions from this category only
-    date: entry?.date || today, month: all.find((m) => m.id === monthId) || all.at(-1),
+    date: (entry || preset)?.date || today, month: all.find((m) => m.id === monthId) || all.at(-1),
   };
   const cats = () => s.month.categories.filter((c, i, list) => !taken.has(c.key) && list.findIndex((x) => x.key === c.key) === i)
     .sort((a, b) => (a.key === 'income') - (b.key === 'income')); // income is rare, so it goes last
@@ -155,7 +155,8 @@ export function openEntry(entry, monthId, preset) {
       const id = attempt({ action: 'add', monthId: s.month.id, ...next });
       if (!id) return;
       sheet.close();
-      saved(`Saved to ${where()}: ${activity}, ${fmtRs(total)}`, { label: 'Undo', run: () => attempt({ action: 'remove', monthId: s.month.id, id, snap: next }) });
+      onLogged?.(true);
+      saved(`Saved to ${where()}: ${activity}, ${fmtRs(total)}`, { label: 'Undo', run: () => { if (attempt({ action: 'remove', monthId: s.month.id, id, snap: next })) onLogged?.(false); } });
       return;
     }
     const before = snapOf(entry);

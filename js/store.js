@@ -15,6 +15,8 @@ const SHAPE = {
   lastSync: (v) => (Number.isFinite(v) ? v : null),
   prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon' } : null),
   partPaid: (v) => (isObj(v) ? v : null),
+  bank: (v) => (lists(v, 'items') && v.items.every((i) => typeof i.text === 'string') ? v : null),
+  bankDone: (v) => (Array.isArray(v) ? v.filter((id) => typeof id === 'string') : null),
 };
 const load = (k, fallback) => { try { return SHAPE[k](JSON.parse(localStorage.getItem(`et.${k}`))) ?? fallback; } catch { return fallback; } };
 const save = (k, v) => localStorage.setItem(`et.${k}`, JSON.stringify(v));
@@ -25,6 +27,8 @@ export const state = {
   months: conn ? load('months', []) : demoMonths(todayStr()),
   queue: conn ? load('queue', []) : [],
   lastSync: load('lastSync', null),
+  bank: load('bank', { key: '', items: [] }), // bank texts waiting for the user, and the key that lets a shortcut add more
+  bankDone: load('bankDone', []), // dealt with here, not yet deleted at the sheet
   prefs: load('prefs', { theme: 'system', palette: 'monsoon' }),
   net: 'idle', // idle | busy | offline | error
   needsAuth: false,
@@ -36,6 +40,19 @@ export const subscribe = (fn) => listeners.add(fn);
 const emit = () => listeners.forEach((fn) => fn());
 
 export const months = () => Q.view(state);
+/** Bank texts the user has not dealt with yet, newest first. */
+export const bankWaiting = () => state.bank.items.filter((i) => !state.bankDone.includes(i.id));
+/** The sheet is told with the next refresh, so Undo works until then. */
+export function bankDone(id, done = true) {
+  setBank(state.bank, done ? [...state.bankDone, id] : state.bankDone.filter((x) => x !== id));
+}
+function setBank(bank, bankDone) {
+  Object.assign(state, { bank, bankDone });
+  try { save('bank', bank); save('bankDone', bankDone); } catch { /* shown again after a restart */ }
+  emit();
+}
+const bankOf = (res) => ({ key: res.bankKey || '', items: res.bank || [] }); // an older script sends neither
+
 export const isDemo = () => !state.conn;
 export const failedOps = () => state.queue.filter((op) => op.failed);
 export const waitingOps = () => state.queue.filter((op) => !op.failed);
@@ -147,9 +164,11 @@ async function run() {
     }
     if (!refreshWanted) break;
     refreshWanted = false;
-    const res = await call(me, { action: 'sync' });
+    const told = state.bankDone;
+    const res = await call(me, { action: 'sync', ...(told.length && { bankDone: told }) });
     if (state.conn !== me) return false;
     if (!res.ok) { refreshWanted = true; failNet(res); return false; }
+    setBank(bankOf(res), state.bankDone.filter((id) => !told.includes(id)));
     state.lastSync = Date.now();
     save('lastSync', state.lastSync);
     pull();
@@ -237,12 +256,13 @@ export async function connect(code) {
   save('lastSync', state.lastSync);
   pull();
   Object.assign(state, { conn: next, needsAuth: false, net: 'idle', netMessage: '' });
+  setBank(bankOf(res), []);
   commit({ ...state, ...Q.relink({ months: res.months, queue: state.queue }) });
   if (state.queue.length) sync({ refresh: false });
 }
 
 export function disconnect() {
-  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid']) localStorage.removeItem(`et.${k}`);
-  Object.assign(state, { conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
+  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid', 'bank', 'bankDone']) localStorage.removeItem(`et.${k}`);
+  Object.assign(state, { bank: { key: '', items: [] }, bankDone: [], conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
   commit({ ...state, months: demoMonths(todayStr()), queue: [] });
 }
