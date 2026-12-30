@@ -1,6 +1,7 @@
 // The glass on Home: green water, as high as the share of the month's money that is left. Drawn in 3D with WebGL.
 // The body of the water flows (makeBody); on top of it run ripples that follow the wave equation (makeWaves).
 import { h, toast } from './dom.js';
+import { makeSpill, spillCanvas, spillPainter } from './spill.js';
 
 /* ---------- waves ---------- */
 export const N = 32; // cells along each side of the square around the glass
@@ -98,10 +99,9 @@ const VERTEX = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
 // Each point of the picture is a ray: it bends where it enters the water, loses red and blue on its way, and comes out at
 // the light behind the glass or on the shelf below it.
-const MOST = 40; // drops in the air at once
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform vec2 size; uniform float level, time, stirred; uniform vec4 drops[${MOST}]; uniform float fat[${MOST}]; uniform int falling; uniform vec3 pools[2]; uniform sampler2D waves; out vec4 color;
+uniform vec2 size; uniform float level, time, stirred, side; uniform sampler2D waves; out vec4 color;
 const float TALL = ${TALL.toFixed(2)}, IN = .94, N = ${N}., FOOT = ${FOOT.toFixed(2)};
 const vec3 SUN = vec3(-.50, .76, .42);
 // x: height, yz: slope, w: curve
@@ -152,21 +152,14 @@ void main() {
 
   // On the shelf: the shadow of the glass, darkest where it stands, and in it the light that came through the water.
   vec2 g = (o + d * ground).xz, away = -SUN.xz / SUN.y;
-  float along = clamp(dot(g, away) / dot(away, away), 0., 1.35), off = length(g - away * along);
-  float shade = smoothstep(1.12, .72, off) * smoothstep(1.7, .1, along) * smoothstep(-1.62, -1.25, g.y);
-  put(vec3(.02, .07, .12), shade * .34);
-  put(vec3(.02, .07, .12), smoothstep(1.30, .98, length(g)) * .42);
-  float lit = smoothstep(1., .35, off) * smoothstep(level + .15, level * .35, along * SUN.y * 1.5) * smoothstep(-1.62, -1.25, g.y) * smoothstep(.1, .5, level);
-  put(vec3(.30, 1., .55), lit * (.26 + .50 * net(g)));
-
-  // What was spilled lies on the shelf.
-  for (int i = 0; i < 2; i++) if (pools[i].z > .02) {
-    vec2 q = g - pools[i].xy; float a = atan(q.y, q.x), k = float(i) * 2.;
-    float far = length(q * vec2(1., 1.1)) / (pools[i].z * (1. + .13 * sin(a * 3. + 1. + k) + .07 * sin(a * 5. + k)));
-    put(vec3(.02, .10, .10), smoothstep(1.12, .95, far) * .22);
-    put(mix(vec3(.10, .70, .40), vec3(.62, 1., .80), smoothstep(.70, .97, far) * .8), smoothstep(1., .94, far) * .72);
-    put(vec3(1.), smoothstep(.16, .05, length(q / pools[i].z * vec2(.7, 1.6) + vec2(.25, .40))) * .75);
-  }
+  float along = clamp(dot(g, away) / dot(away, away), 0., 1.6), off = length(g - away * along);
+  // It ends where the shelf ends, is sharp at the foot, and softer and paler further off.
+  float onTable = smoothstep(side + .04, side - .04, g.x) * smoothstep(-1.62, -1.25, g.y), blur = .10 + .55 * along;
+  float shade = smoothstep(1. + blur * .6, 1. - blur, off) * smoothstep(1.6, .15, along);
+  put(vec3(.02, .06, .14), shade * onTable * .46);
+  put(vec3(.02, .06, .14), smoothstep(1.13, 1.0, length(g - vec2(.035, .02))) * onTable * .40);
+  float lit = smoothstep(.95, .30, off) * smoothstep(level + .15, level * .35, along * SUN.y * 1.5) * onTable * smoothstep(.1, .5, level) * smoothstep(.0, .5, along);
+  put(vec3(.22, .92, .50), lit * (.22 + .45 * net(g)));
 
   // The back of the glass.
   vec3 back = o + d * wall.y;
@@ -246,18 +239,6 @@ void main() {
   put(vec3(1.), inFront * fade * (.46 * smoothstep(.12, .05, abs(turn + .92)) + .20 * smoothstep(.045, .01, abs(turn + .68)) + .16 * smoothstep(.07, .02, abs(turn - 1.05))));
   float soft = fwidth(rimR) * .8, rim = smoothstep(1. + soft, 1. - soft, rimR) * smoothstep(IN - soft, IN + soft, rimR);
   put(vec3(1.), rim * (.42 + .45 * smoothstep(-.2, .9, dot(normalize((o + d * top).xz), normalize(SUN.xz)))));
-
-  // Water in the air, its drops flowing into one another.
-  float s = 9.;
-  for (int i = 0; i < falling; i++) {
-    vec2 a = uv - drops[i].xy, b = drops[i].zw; float t = clamp(dot(a, b) / max(dot(b, b), 1e-5), 0., 1.);
-    float q = length(a - b * t) - fat[i] * (1. - .30 * t), k = clamp(.5 + .5 * (s - q) / .05, 0., 1.);
-    s = mix(s, q, k) - .05 * k * (1. - k);
-  }
-  vec2 slant = vec2(dFdx(s), dFdy(s)) * size.y * .5;
-  float thick = clamp(-s / .05, 0., 1.);
-  vec3 m = normalize(vec3(slant * (1. - thick), .35 + thick));
-  put(mix(vec3(.55, 1., .74), vec3(.06, .78, .38), thick) + vec3(1.) * pow(max(0., dot(m, normalize(vec3(-.5, .6, .62)))), 24.), smoothstep(2. / size.y, -2. / size.y, s) * .88);
 }`;
 
 /** Where a point of the scene is in the picture: the same eye as in the shader. */
@@ -286,10 +267,10 @@ function painter(canvas) {
   gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
-  const size = gl.getUniformLocation(program, 'size'), height = gl.getUniformLocation(program, 'level'), clock = gl.getUniformLocation(program, 'time'), [wild, dropsAt, fatAt, count, poolsAt] = ['stirred', 'drops', 'fat', 'falling', 'pools'].map((n) => gl.getUniformLocation(program, n)), texels = new Float32Array(N * N * 4);
+  const size = gl.getUniformLocation(program, 'size'), height = gl.getUniformLocation(program, 'level'), clock = gl.getUniformLocation(program, 'time'), wild = gl.getUniformLocation(program, 'stirred'), sideAt = gl.getUniformLocation(program, 'side'), texels = new Float32Array(N * N * 4);
   let flat = new Float32Array(N * N), next = new Float32Array(N * N);
   const edge = (n) => Math.max(0, Math.min(N - 1, n));
-  return (level, { high, home, back }, body, spill, time) => {
+  return (level, { high, home, back }, body, time, side) => {
     const get = (x, z) => flat[edge(z) * N + edge(x)];
     // Shallow water has no room for ripples, and a dry spot lies just under the bottom of the glass, out of sight.
     const top = (i) => { const d = body.deep[i]; return FOOT + d + high[i] * Math.min(1, d / 0.35) - 0.04 * Math.max(0, 1 - d / 0.03) - level; };
@@ -308,45 +289,10 @@ function painter(canvas) {
     gl.uniform2f(size, canvas.width, canvas.height);
     gl.uniform1f(height, level);
     gl.uniform1f(clock, time % 1000);
+    gl.uniform1f(sideAt, side);
     gl.uniform1f(wild, Math.min(1, body.stirred * 1.6));
-    const seen = spill.drops.map((d) => ({ ...onScreen(d.x, d.y, d.z), tail: onScreen(d.x - d.vx * 0.06, d.y - d.vy * 0.06, d.z), r: d.r }));
-    gl.uniform1i(count, seen.length);
-    if (seen.length) { gl.uniform4fv(dropsAt, seen.flatMap((d) => [d.x, d.y, d.tail.x - d.x, d.tail.y - d.y])); gl.uniform1fv(fatAt, seen.map((d) => d.r * d.near)); }
-    gl.uniform3fv(poolsAt, spill.pools.flatMap((q) => [q.x, q.z, q.size]));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-}
-
-/* ---------- what goes over the rim ---------- */
-/** Drops in the air and the two puddles they make, left and right of the glass. */
-export function makeSpill() {
-  let owed = 0;
-  const spill = {
-    drops: [], pools: [{ x: -1.4, z: 0.2, size: 0, dry: 0 }, { x: 1.4, z: 0.2, size: 0, dry: 0 }],
-    /** `gone` as makeBody's step gives it. */
-    step(gone, gx, gy) {
-      owed = Math.min(0.05, owed + gone.much);
-      while (owed > 0.0022 && spill.drops.length < MOST) {
-        owed -= 0.0022;
-        const a = Math.atan2(gone.z, gone.x) + (Math.random() - 0.5) * 0.35, v = 0.25 + Math.random() * 0.35;
-        spill.drops.push({ x: Math.cos(a), y: TALL - Math.random() * 0.06, z: Math.sin(a), vx: Math.cos(a) * v, vy: 0, vz: Math.sin(a) * v, r: 0.05 + Math.random() * 0.035 });
-      }
-      for (const d of spill.drops) {
-        d.vx += gx * 0.8 * STEP; d.vy -= Math.max(0.45, gy) * 15 * STEP;
-        d.x += d.vx * STEP; d.y += d.vy * STEP; d.z += d.vz * STEP;
-        if (d.y > d.r * 0.5) continue;
-        const pool = spill.pools[d.x > 0 ? 1 : 0];
-        d.gone = true;
-        if (Math.abs(d.x) > 1.9) continue; // beyond the shelf
-        pool.size = Math.min(0.42, Math.hypot(pool.size, d.r * 1.1));
-        pool.x += (Math.sign(d.x) * Math.max(1.25, Math.min(1.42, Math.abs(d.x))) - pool.x) * 0.1; pool.z += (Math.min(0.6, d.z) - pool.z) * 0.1; pool.dry = 2.5;
-        if (d.r > 0.04 && Math.random() < 0.5) spill.drops.push({ x: d.x, y: 0.06, z: d.z, vx: (Math.random() - 0.5) * 2, vy: 1.4 + Math.random() * 1.4, vz: 0, r: d.r * 0.4 });
-      }
-      spill.drops = spill.drops.filter((d) => !d.gone).slice(0, MOST);
-      for (const q of spill.pools) { q.dry -= STEP; if (q.dry < 0) q.size = Math.max(0, q.size - 0.09 * STEP); }
-    },
-  };
-  return spill;
 }
 
 /* ---------- the one glass ---------- */
@@ -358,8 +304,30 @@ const heightOf = (share) => FLOOR + (FULL - FLOOR) * Math.max(0, Math.min(1, sha
 let usualZ = null; // how far the phone is usually held back
 function make() {
   const canvas = h('canvas', { class: 'water', role: 'img' }), still = matchMedia('(prefers-reduced-motion: reduce)');
-  const waves = makeWaves(), body = makeBody(waves.cells), spill = makeSpill(), pull = { x: 0, z: 0, toX: 0, toZ: 0, tilt: 0 };
+  const waves = makeWaves(), body = makeBody(waves.cells), pull = { x: 0, z: 0, toX: 0, toZ: 0, tilt: 0 };
   body.fill(heightOf(1) - FOOT);
+  // What runs over has its own picture, larger than the glass's and above the card, that lets every tap through.
+  const over = spillCanvas(), holder = h('div', { class: 'glass' }, canvas, over);
+  const eye = (x, y, z) => { const p = onScreen(x, y, z), half = canvas.clientHeight / 2; return { x: canvas.offsetLeft - over.offsetLeft + canvas.clientWidth / 2 + p.x * half, y: (1 - p.y) * half, near: p.near * half }; };
+  let box = null, pour = null, damp = 0, lastPour = 0; // damp: seconds until the last film has dried
+  const spill = makeSpill(eye, () => box);
+  function measure() {
+    const shelf = holder.parentNode, edge = canvas.clientHeight - 8, left = -over.offsetLeft;
+    box = { left, right: left + shelf.offsetWidth, edge, foot: edge + shelf.offsetHeight, end: over.clientHeight, inset: 7, slant: 0.68 }; // the shelf is drawn narrower at the back
+  }
+  function showSpill() {
+    if (spill.bits.length) damp = 4;
+    if (damp <= 0) { over.hidden = true; return; }
+    if (over.hidden) { over.hidden = false; lastPour = time; measure(); }
+    const w = over.clientWidth, t = over.clientHeight, dense = Math.min(2, devicePixelRatio || 1);
+    if (!w || !t) return;
+    if (over.width !== Math.round(w * dense) || over.height !== Math.round(t * dense)) { over.width = Math.round(w * dense); over.height = Math.round(t * dense); }
+    pour ||= spillPainter(over);
+    pour?.(spill.bits, eye, w, t, time - lastPour);
+    damp -= time - lastPour; lastPour = time;
+  }
+  over.hidden = true;
+  over.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pour = null; });
   let paint = null, level = heightOf(1), falling = 0, target = level, last = 0, owed = 0, time = 0, spare = SPARE, frame = 0, seen = true, skip = false;
   const start = () => { if (!frame && canvas.isConnected && seen && !document.hidden) { last = 0; frame = requestAnimationFrame(tick); } };
   function show() {
@@ -368,13 +336,15 @@ function make() {
     const wide = Math.round(box * dense), tall = Math.round(canvas.clientHeight * dense);
     if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
     paint ||= painter(canvas);
-    paint?.(FOOT + body.mean(), waves, body, spill, time);
+    const shelf = holder.parentNode, side = (shelf.offsetWidth - canvas.offsetLeft - box / 2 - 21) / (canvas.clientHeight * 0.315); // the right end of the shelf beside the glass, in radii
+    paint?.(FOOT + body.mean(), waves, body, time, side);
+    showSpill();
   }
   function tick(now) {
     frame = 0;
     if (!canvas.isConnected || !seen || document.hidden) return;
     if (still.matches) { level = target; show(); return; }
-    const busy = Math.abs(target - level) > 0.004 || body.stirred > 0.05 || spill.drops.length > 0;
+    const busy = Math.abs(target - level) > 0.004 || body.stirred > 0.05 || damp > 0;
     owed = Math.min(0.05, owed + (last ? (now - last) / 1000 : STEP));
     last = now;
     for (; owed >= STEP; owed -= STEP) {
@@ -387,7 +357,8 @@ function make() {
       const down = downOf(pull.tilt);
       // Some of it runs over, not all: each time the glass is held straight there is water to spill again. Not while it drains at the start.
       const gone = body.step(pull.x + 0.008 * Math.sin(time * 2.1) + stir * 0.10 * Math.sin(time * 5.2), pull.z + 0.006 * Math.cos(time * 1.7) + stir * 0.07 * Math.cos(time * 4.6), down, time > 2.5 && spare > 0);
-      spill.step(gone, pull.x, down);
+      if (gone.much > 0 && !box) { over.hidden = false; measure(); }
+      if (gone.much > 0 || spill.bits.length) spill.step(gone, pull.x, pull.z, down, TALL, STEP);
       spare = gone.much > 1e-6 ? spare - gone.much : Math.abs(pull.tilt) < 0.3 ? Math.min(SPARE, spare + 0.4 * STEP) : spare;
       // The money is still there, so the level stays: what is spilled is only for the eye.
       body.fill(level - FOOT);
@@ -428,7 +399,7 @@ function make() {
   document.addEventListener('visibilitychange', start);
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; start(); }).observe(canvas);
   return {
-    canvas,
+    holder,
     set(share) { target = heightOf(share); canvas.setAttribute('aria-label', `${Math.round(Math.max(0, share) * 100)}% of the money that came in is left`); queueMicrotask(start); },
   };
 }
@@ -437,5 +408,5 @@ function make() {
 export function water(share) {
   glass ||= make();
   glass.set(share);
-  return glass.canvas;
+  return glass.holder;
 }
