@@ -213,7 +213,6 @@ section > h2 + p { margin-top: -8px; }
 .cell.today > span { width: 28px; border-radius: 14px; color: var(--on-accent); font-weight: 700; line-height: 28px; }
 .cell.today > small + span { width: 24px; font-size: 13px; line-height: 24px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.section-head.sub { margin-top: 4px; }
 .today-btn { display: flex; align-items: center; gap: 8px; margin: -8px 0; }
 .today-btn i { width: 12px; height: 12px; border-radius: 50%; }
 .heat-0 { --shade: var(--bg); }
@@ -344,13 +343,20 @@ input[type=checkbox]:disabled { opacity: .5; }
 .pay-open { flex: 1; min-width: 0; min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 8px 0; text-align: left; }
 .bank .raw { margin-top: 4px; }
 .budget .cmp { padding: 4px 0; }
+/* A budget with its bills under it. The line between two budgets is full width, the ones inside are not. */
+.plan-group .row:has(> .cmp)::after, .swipe:has(+ .plan-group) > .row::after, .plan-group .inner > :last-child > .row::after { display: none; }
+.plan-group + *, .swipe + .plan-group { border-top: 1px solid var(--line); }
+.fold { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 64px; text-align: left; font: var(--sub); font-weight: 600; color: var(--tint); }
+.fold .icon { width: 20px; height: 20px; transition: transform .2s ease-out; }
+.fold[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.inner .row { padding-left: 20px; --from: 116px; background: color-mix(in oklab, var(--tint) 6%, var(--raise)); }
 .chip[hidden], .days[hidden], .when[hidden] { display: none; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .days button { height: 48px; border: 2px solid transparent; border-radius: 12px; background: none padding-box; font: var(--name); font-size: 15px; }
 .days [aria-pressed=true] { background: var(--gloss) padding-box, var(--tint) padding-box; color: light-dark(#fff, #10122a); font-weight: 600; box-shadow: 0 4px 8px -4px var(--s3); }
 .tip { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 4px 12px 16px; border-radius: 16px; background: var(--ink); color: var(--bg); box-shadow: var(--z2); }
 .tip p { flex: 1; font: var(--sub); font-weight: 500; }
-.tip::after { content: ""; position: absolute; left: 60px; bottom: -4px; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); }
+.tip::after { content: ""; position: absolute; left: 28px; bottom: -4px; width: 12px; height: 12px; background: inherit; transform: rotate(45deg); }
 .paid .label, .paid .num { color: var(--soft); font-weight: 400; }
 .paid .label { text-decoration: line-through; }
 .paid .mark { opacity: .55; }

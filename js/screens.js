@@ -258,7 +258,7 @@ export function home() {
       : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
   const limits = C.budgetsOf(m);
-  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(m, p, `${p.label} budget`, () => go('plan')))));
+  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan'), C.heldFor(m, p.tracks)))));
 
   // Whatever month is on screen, bills due by tomorrow or up to a week late come first.
   const dated = C.dueBills(all, dayOf, today), urgent = dated.filter((b) => b.days <= 1 && b.days >= -7);
@@ -482,7 +482,7 @@ function billRow(m, p, today, extra = '') {
   return h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
     h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => tick(m, p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
     h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}${due ? `, ${due}` : ''}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m, p)),
-      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), p.type && h('small', null, catLabel(p.type)), !p.paid && planLook(p).once && h('small', null, 'This month only')),
+      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), p.type && !C.homeOf(m, p) && h('small', null, catLabel(p.type)), !p.paid && planLook(p).once && h('small', null, 'This month only')),
       h('span', { class: 'num' }, C.fmtRs(p.paid ? p.amount : p.remaining))));
 }
 
@@ -506,9 +506,23 @@ async function startReminders(e) {
 /** What is remembered about a plan item: a budget's belongs to its category, a bill's to its name. */
 const planLook = (p) => (p.tracks ? S.looks()[`c:${p.tracks}`] : lookOf(p.label)) || {};
 
-const budgetRow = (m, p, label, onclick) => h('button', { class: 'row budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
-  h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`)),
-    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)}${C.heldFor(m, p.tracks) ? `, ${C.fmtRs(C.heldFor(m, p.tracks))} for bills` : ''}${planLook(p).once ? ', this month only' : ''}`)));
+/** `held`: what its unpaid bills will still take, said here where they are not listed under it. A `bills` line is the sum of its bills. */
+function budgetRow(p, label, onclick, held = 0) {
+  const left = p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} ${p.bills ? 'to pay' : 'left'}`;
+  return h('button', { class: 'row budget', 'aria-label': `${label}, ${left}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
+    h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, left)),
+      meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${p.bills || C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(C.round2(p.amount - p.remaining))} of ${C.fmtRs(p.amount)}${p.bills ? ' is paid' : ''}${held ? `, ${C.fmtRs(held)} for bills` : ''}${!p.bills && planLook(p).once ? ', this month only' : ''}`)));
+}
+/** One line of the plan with its bills under it, as in the sheet. They can be folded away. */
+function planGroup(m, p, bills) {
+  const folded = S.state.prefs.folded || [], open = !folded.includes(p.tracks), owed = bills.filter((b) => !b.paid && b.remaining > 0);
+  const fold = () => S.setPrefs({ folded: open ? [...folded, p.tracks] : folded.filter((k) => k !== p.tracks) });
+  const line = p.bills ? budgetRow(p, p.label, fold) : swipeRow(budgetRow(p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p));
+  return !bills.length ? line : h('div', { class: 'plan-group' }, line,
+    h('button', { class: 'fold', 'aria-expanded': String(open), 'aria-label': `Bills in ${p.label}`, onclick: fold },
+      h('span', { class: 'grow' }, `${plural(bills.length, 'bill')}, ${owed.length ? `${C.fmtRs(C.sum(owed.map((b) => ({ amount: b.remaining }))))} to pay` : 'all paid'}`), icon('down')),
+    open && h('div', { class: 'inner' }, bills.map((b) => swipeRow(billRow(m, b, C.todayStr()), () => deletePlan(m, b)))));
+}
 /** A budget can have its own name in the sheet, so it also says which category it is about. */
 const catLabel = (key) => S.months().at(-1).categories.find((c) => c.key === key)?.label || key;
 /** The category a bill is filed under: its own type, else Debts & bills. */
@@ -689,21 +703,18 @@ export function plan() {
   const s = C.summary(m, C.todayStr());
   const canBudget = freeCategories(m).length > 0;
   const add = (label, kind) => h('button', { class: 'btn quiet with-icon', onclick: () => planSheet(m, kind) }, icon('plus'), label);
-  const billed = C.sum(fixed), inside = fixed.filter((p) => !C.homeOf(m, p)), elsewhere = fixed.filter((p) => C.homeOf(m, p));
-  const rows = (bills) => list(bills.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p))));
+  const billed = C.sum(fixed), inside = fixed.filter((p) => !C.homeOf(m, p)), key = billKey(m);
+  // Added up here, so it is right for a sheet without that line too.
+  const debts = inside.length > 0 && { label: key === 'debts' ? catLabel(key) : 'Bills', amount: C.sum(inside), remaining: C.sum(inside.map((p) => ({ amount: p.remaining }))), tracks: key, bills: true };
+  const lines = [...tracked, debts].filter(Boolean);
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'card lift summary' }, h('p', { class: 'hero-line' }, h('strong', null, C.fmtRs(s.toPay)), s.toPay ? `${plural(s.unpaid.length, 'bill')} to pay` : fixed.length ? 'Everything is paid' : 'No bills planned'),
       billed > 0 && [meter('c-day', billed - s.toPay, billed), h('p', { class: 'soft' }, `${C.fmtRs(C.round2(billed - s.toPay))} of ${C.fmtRs(billed)} is paid`)]),
-    h('section', null, h('div', { class: 'section-head' }, h('h2', null, billKey(m) === 'debts' ? catLabel('debts') : 'Bills'), inside.length > 0 && h('span', { class: 'num soft' }, C.fmtRs(C.sum(inside)))),
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Budgets'), lines.length > 0 && h('span', { class: 'num soft' }, C.fmtRs(C.sum(lines)))),
       C.billsApart(m) && h('div', { class: 'card notice' }, h('p', null, 'Your sheet counts these bills twice: one by one, and again in its own Debts & bills line.'), h('button', { class: 'btn small', onclick: (e) => groupBills(e, m) }, 'Fix it')),
       reminderTip(m),
-      inside.length > 0 && rows(inside),
-      elsewhere.length > 0 && [h('div', { class: 'section-head sub' }, h('h3', null, 'Part of your budgets'), h('span', { class: 'num soft' }, C.fmtRs(C.sum(elsewhere)))), rows(elsewhere)],
-      add('Add a bill', 'bill')),
-    section('Budgets',
-      !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
-      tracked.length > 0 && list(tracked.map((p) => swipeRow(budgetRow(m, p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p)))),
-      canBudget && add('Add a budget', 'budget')))];
+      lines.length > 0 ? list(lines.map((p) => planGroup(m, p, p.bills ? inside : fixed.filter((b) => C.homeOf(m, b) === p)))) : h('p', { class: 'soft' }, 'Nothing planned for this month.'),
+      h('div', { class: 'pair' }, add('Add a bill', 'bill'), canBudget && add('Add a budget', 'budget'))))];
 }
 
 /* ---------- settings ---------- */
