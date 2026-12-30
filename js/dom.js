@@ -22,6 +22,8 @@ const ICONS = {
   insights: 'M5 19v-6M10 19V6M15 19v-9M20 19V4',
   plan: 'M4 7l1.8 1.8L9 5.5M4 16l1.8 1.8L9 14.5M12.5 7.5H20M12.5 16.5H20',
   plus: 'M12 5v14M5 12h14',
+  sync: 'M19 12a7 7 0 1 1-2.1-5M19 3.8v4h-4',
+  repeat: 'M17 4l3 3-3 3M20 7H8a4 4 0 0 0-4 4v1M7 20l-3-3 3-3M4 17h12a4 4 0 0 0 4-4v-1',
   clock: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 7.5V12l3 2',
   bell: 'M6.5 17v-6a5.5 5.5 0 0 1 11 0v6l1.5 1.5H5zM10.5 21h3',
   settings: 'M4 8h9M19 8h1M4 16h1M11 16h9M16 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M8 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5',
@@ -133,6 +135,57 @@ export function confirmDelete(title, text, run, verb = 'Delete') {
     } }, verb);
     return h('div', { class: 'sheet-body' }, h('p', null, text), error, h('div', { class: 'pair' }, no, yes));
   }, { className: 'ask' });
+}
+
+/* ---------- a bubble under the button that opened it ---------- */
+let bubbleShut = 0;
+export function openBubble(anchor, title, build) {
+  if (Date.now() - bubbleShut < 300) return; // this tap on the same button has just closed it
+  const box = anchor.getBoundingClientRect(), page = (anchor.closest('.app') || document.body).getBoundingClientRect();
+  const el = h('div', { class: 'bubble', popover: 'auto', role: 'dialog', 'aria-label': title, vars: {
+    top: `${box.bottom + 8}px`, right: `${innerWidth - page.right + 12}px`, tip: `${page.right - 12 - (box.left + box.width / 2)}px`, wide: `${page.width - 24}px`,
+  } });
+  const close = () => el.hidePopover();
+  el.append(h('h2', { tabindex: -1, autofocus: true }, title), ...[build(close)].flat(9).filter(Boolean));
+  el.addEventListener('toggle', (e) => { if (e.newState === 'closed') { bubbleShut = Date.now(); el.remove(); } });
+  document.body.append(el);
+  el.showPopover();
+}
+
+/* ---------- pull down to refresh ---------- */
+const PULL = 64; // how far the circle must come down
+/** Pulling `scroller` down from its very top runs `run`; the circle turns until it is done. */
+export function pullToRefresh(scroller, run) {
+  const mark = h('div', { class: 'pull', 'aria-hidden': 'true' }, icon('sync'));
+  scroller.after(mark);
+  let start = null, active = false, y = 0, busy = false;
+  const place = (to) => { y = to; mark.style.setProperty('--y', `${to}px`); mark.style.setProperty('--turn', `${to * 4}deg`); mark.classList.toggle('ready', to >= PULL); };
+  scroller.addEventListener('touchstart', (e) => { start = !busy && e.touches.length === 1 && scroller.scrollTop <= 0 ? [e.touches[0].clientX, e.touches[0].clientY] : null; active = false; }, { passive: true });
+  scroller.addEventListener('touchmove', (e) => {
+    if (!start) return;
+    const dx = e.touches[0].clientX - start[0], dy = e.touches[0].clientY - start[1];
+    if (!active) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy < Math.abs(dx) * 1.5) { start = null; return; } // a swipe on a row, or an ordinary scroll
+      active = true;
+      mark.classList.add('dragging');
+    }
+    if (e.cancelable) e.preventDefault();
+    place(Math.max(0, Math.min(90, dy * 0.5)));
+  }, { passive: false });
+  const end = async (e) => {
+    if (!active) return;
+    start = null;
+    active = false;
+    mark.classList.remove('dragging');
+    if (e.type !== 'touchend' || y < PULL) { place(0); return; }
+    busy = true;
+    place(PULL);
+    mark.classList.add('busy');
+    try { await run(); } finally { busy = false; mark.classList.remove('busy'); place(0); }
+  };
+  scroller.addEventListener('touchend', end);
+  scroller.addEventListener('touchcancel', end);
 }
 
 /* ---------- swipe a row left to delete it ---------- */

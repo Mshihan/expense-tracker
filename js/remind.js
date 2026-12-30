@@ -47,14 +47,30 @@ export async function renew() {
   if (remind && !remind.often) await setHour(remind.hour);
 }
 
-/** Leaves the bills with a due day where sw.js can read them, and shows on the app's icon how many are due. */
+/** What waits for the user: the bell's list. `n` is what each adds to the count. */
+export function alerts() {
+  const today = todayStr(), months = S.months(), out = [], add = (kind, n, more) => { if (n) out.push({ kind, n, ...more }); };
+  add('auth', S.state.needsAuth ? 1 : 0);
+  add('failed', S.failedOps().length);
+  dueBills(months, dayOf, today).filter((b) => b.days <= 1 && b.days >= -7).forEach((b) => add('bill', 1, b));
+  add('bank', S.bankWaiting().length);
+  const month = months.at(-1), bare = month && !S.state.prefs.noDays ? month.plan.filter((p) => !p.tracks && !p.paid && !dayOf(p.label)) : [];
+  add('days', bare.length ? 1 : 0, { bills: bare.length, m: month });
+  return out;
+}
+export const countOf = (list) => list.reduce((sum, a) => sum + a.n, 0);
+
+/** Leaves the bills with a due day where sw.js can read them, and shows the bell's count on the app's icon. */
 let noted = '';
 export async function noteBills() {
-  const today = todayStr();
+  const today = todayStr(), list = S.isDemo() ? [] : alerts();
+  navigator.setAppBadge?.(countOf(list)).catch(() => {}); // refused until notifications are allowed
   const bills = S.isDemo() ? [] : dueBills(S.months(), dayOf, today).filter((b) => b.days >= -7 && b.days < 60);
-  navigator.setAppBadge?.(bills.filter((b) => b.days <= 1).length).catch(() => {}); // refused until notifications are allowed
-  const list = JSON.stringify(bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, ...whenOf(lookOf(b.p.label)) })));
-  if (list === noted || !('caches' in window)) return;
-  noted = list;
-  try { await (await caches.open('bills')).put(new URL('bills.json', document.baseURI).href, new Response(list)); } catch { noted = ''; }
+  const text = JSON.stringify({
+    bills: bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, ...whenOf(lookOf(b.p.label)) })),
+    others: countOf(list.filter((a) => a.kind !== 'bill')),
+  });
+  if (text === noted || !('caches' in window)) return;
+  noted = text;
+  try { await (await caches.open('bills')).put(new URL('bills.json', document.baseURI).href, new Response(text)); } catch { noted = ''; }
 }

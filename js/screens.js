@@ -1,5 +1,5 @@
 // Each screen is a function that returns fresh nodes from the current state.
-import { h, icon, openSheet, confirmDelete, swipeRow, toast } from './dom.js';
+import { h, icon, openBubble, openSheet, confirmDelete, swipeRow, toast } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
 import * as S from './store.js';
@@ -8,7 +8,7 @@ import { ring, heatmap, meter, monthColumns } from './charts.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
-import { canNotify, dayOf, setHour, turnOff, turnOn, whenOf } from './remind.js';
+import { alerts, canNotify, countOf, dayOf, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
 export const ui = { monthId: null, day: null, ringScope: 'money', query: '', filter: null, guide: false };
@@ -39,6 +39,7 @@ function startMonth({ year, month }) {
   const newest = S.months().at(-1);
   const left = C.summary(newest, C.todayStr()).left;
   const name = C.monthLabel({ year, month });
+  const once = newest.plan.filter((p) => planLook(p).once), owed = once.filter((p) => !p.tracks && !p.paid && p.remaining > 0), gone = once.filter((p) => !owed.includes(p));
   openSheet(`Start ${name}`, (close) => {
     const carry = h('input', { type: 'checkbox', checked: left > 0, disabled: left <= 0 });
     const error = h('p', { class: 'hint', role: 'status' });
@@ -55,7 +56,10 @@ function startMonth({ year, month }) {
       S.sync();
     } }, `Start ${name}`);
     return h('div', { class: 'sheet-body' },
-      h('p', null, `Adds a tab to your sheet with the same columns and plan as ${C.monthLabel(newest)}. Its entries are not copied.`),
+      h('p', null, `Adds a tab to your sheet with the same columns as ${C.monthLabel(newest)}. Its entries are not copied.`),
+      newest.plan.length > 0 && h('p', null, `${plural(newest.plan.length - once.length, 'plan item')} that repeat${newest.plan.length - once.length === 1 ? 's' : ''} ${newest.plan.length - once.length === 1 ? 'is' : 'are'} copied.`,
+        owed.length > 0 && ` Not paid yet, so coming along: ${owed.map((p) => `${p.label}, ${C.fmtRs(p.remaining)}`).join('; ')}.`,
+        gone.length > 0 && ` Staying behind: ${gone.map((p) => p.label).join(', ')}.`),
       h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, 'Bring forward what is left', h('small', null, left > 0 ? `${C.fmtRs(left)} becomes the first income` : 'Nothing is left to bring forward')), carry),
       error, button);
   });
@@ -158,6 +162,36 @@ function syncBadge() {
 const emptyState = () => [head('Home', settingsButton()), h('div', { class: 'body' }, notices([]),
   h('p', { class: 'empty' }, S.state.net === 'busy' ? 'Reading your sheet…' : S.state.netMessage || 'No month tabs were found in the sheet. A month tab starts with the month name, like “March 2026 Expense”.'),
   h('button', { class: 'btn', onclick: () => S.sync() }, 'Sync now'))];
+/** The bell with its count, and the bubble that lists what waits. */
+function bell() {
+  const n = countOf(alerts());
+  return h('button', { class: 'icon-btn bell', 'aria-label': n ? plural(n, 'notification') : 'Notifications, none', onclick: (e) => openBubble(e.currentTarget, 'Notifications', bellList) },
+    icon('bell'), n > 0 && h('span', { class: 'badge' }, n > 9 ? '9+' : String(n)));
+}
+function bellList(close) {
+  const today = C.todayStr(), list = alerts();
+  const row = (pic, text, small, run, ...more) => h('div', { class: 'row' }, h('button', { class: 'pay-open', onclick: () => { close(); run(); } }, pic,
+    h('span', { class: 'grow' }, h('span', { class: 'label' }, text), small && h('small', null, small))), ...more);
+  const rows = list.map((a) => {
+    if (a.kind === 'bill') {
+      return row(activityMark(a.p.label, billKey(a.m)), a.p.label, [h('em', { class: a.days < 0 && 'late' }, C.dueText(a.date, today)), `, ${C.fmtRs(a.p.remaining)}`], () => planSheet(a.m, 'bill', a.p),
+        h('button', { class: 'btn small', 'aria-label': `${a.p.label} is paid`, onclick: () => { close(); tick(a.m, a.p); } }, 'Paid'));
+    }
+    if (a.kind === 'bank') return row(mark('cash', 'saving'), `${plural(a.n, 'bank message')} to check`, 'Tap to add as entries', () => { go('home'); document.querySelector('.bank')?.scrollIntoView({ block: 'center' }); });
+    if (a.kind === 'failed') return row(mark('other', 'red'), `${plural(a.n, 'change')} did not reach the sheet`, 'Tap to see why', () => go('settings'));
+    if (a.kind === 'auth') return row(mark('other', 'red'), 'Your sheet does not accept this phone', 'Tap to connect again', () => go('settings'));
+    return row(mark('clock', 'debts'), `${plural(a.bills, 'bill')} without a due day`, 'Set the day to be reminded', () => { setMonth(a.m.id); go('plan'); },
+      h('button', { class: 'icon-btn', 'aria-label': 'Do not show this again', onclick: () => { close(); S.setPrefs({ noDays: true }); } }, icon('close')));
+  });
+  const now = `${today}T${new Date().toTimeString().slice(0, 5)}`;
+  const [next] = C.dueBills(S.months(), dayOf, today).map((b) => ({ label: b.p.label, ...C.nextReminder(b.m, { day: dayOf(b.p.label), ...whenOf(lookOf(b.p.label)) }, now) })).filter((n) => n.date)
+    .sort((a, b) => (`${a.date}${a.time}` < `${b.date}${b.time}` ? -1 : 1));
+  return [rows.length ? h('div', { class: 'list' }, rows) : h('p', null, 'Nothing is waiting for you.'),
+    next && h('p', { class: 'soft' }, `Next reminder: ${next.label}, ${reminderAt(next)}`),
+    !S.isDemo() && !S.state.remind && canNotify() && h('button', { class: 'btn small', onclick: async (e) => { await startReminders(e); close(); } }, 'Also notify me on this phone')];
+}
+const reminderAt = ({ date, time }) => `${C.fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })} at ${new Date(`${date}T${time}`).toLocaleTimeString([], { timeStyle: 'short' })}`;
+
 const settingsButton = () => h('button', { class: 'icon-btn', 'aria-label': 'Settings', onclick: () => go('settings') }, icon('settings'));
 
 /* ---------- home ---------- */
@@ -185,7 +219,7 @@ export function home() {
   const show = (filter) => () => { ui.filter = filter; go('activity'); };
   const fact = (label, value, onclick) => h(onclick ? 'button' : 'div', { class: 'fact', onclick }, h('span', null, label), h('strong', null, whole(value)));
   const slab = h('header', { class: 'slab hero' },
-    h('div', { class: 'slab-top' }, monthNav(all, m), settingsButton()),
+    h('div', { class: 'slab-top' }, monthNav(all, m), h('div', { class: 'tools' }, bell(), settingsButton())),
     h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
     h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : running ? 'left this month' : 'left over'), syncBadge()),
     h('div', { class: 'facts' },
@@ -355,7 +389,7 @@ function billRow(m, p, today, extra = '') {
   return h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
     h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => tick(m, p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
     h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}${due ? `, ${due}` : ''}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m)),
-      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part)),
+      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), !p.paid && planLook(p).once && h('small', null, 'This month only')),
       h('span', { class: 'num' }, C.fmtRs(p.amount)), icon('next')));
 }
 
@@ -376,9 +410,12 @@ async function startReminders(e) {
   b.disabled = false;
 }
 
+/** What is remembered about a plan item: a budget's belongs to its category, a bill's to its name. */
+const planLook = (p) => (p.tracks ? S.looks()[`c:${p.tracks}`] : lookOf(p.label)) || {};
+
 const budgetRow = (p, label, onclick) => h('button', { class: 'budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
   h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
-    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`)));
+    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent${planLook(p).once ? ', this month only' : ''}`)));
 const billKey = (m) => (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
 
 /** Asks, then deletes a bill or budget. `after` runs once it is gone. */
@@ -417,7 +454,7 @@ function planSheet(m, kind, item) {
     const left = item && !budget && text('Still to pay', String(item.remaining), money);
     const error = h('p', { class: 'hint', role: 'status' });
     // The due day and the transfer choice belong to the bill's name, so next month's bill has them too.
-    const before = item ? lookOf(item.label) : {}, plan = { day: before.day, time: before.time, early: before.early, transfer: before.transfer === true };
+    const before = item ? planLook(item) : {}, plan = { once: before.once === true, day: before.day, time: before.time, early: before.early, transfer: before.transfer === true };
     const dueText = h('span', { class: 'grow' }), feeText = h('small');
     const days = h('div', { class: 'days', role: 'group', 'aria-label': 'Day of the month', hidden: true });
     const due = h('button', { class: 'row', 'aria-expanded': 'false', onclick: () => { days.hidden = !days.hidden; due.setAttribute('aria-expanded', String(!days.hidden)); } }, icon('bell'), dueText, icon('down'));
@@ -429,10 +466,10 @@ function planSheet(m, kind, item) {
       if (!plan.day) return;
       early.replaceChildren(seg('First reminder', [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']], whenOf(plan).early, (n) => { plan.early = n; drawWhen(); }));
       const at = C.nextReminder(m, { day: plan.day, ...whenOf(plan) }, `${C.todayStr()}T${new Date().toTimeString().slice(0, 5)}`);
-      next.textContent = `Next: ${C.fmtDate(at.date, { weekday: 'short', day: 'numeric', month: 'short' })} at ${new Date(`${at.date}T${at.time}`).toLocaleTimeString([], { timeStyle: 'short' })}. After the due day, once a day for three days until you tick it.${S.state.remind || S.isDemo() ? '' : ' Turn reminders on in Settings to get it as a notification.'}`;
+      next.textContent = `Next: ${reminderAt(at)}. After the due day, once a day for three days until you tick it.${S.state.remind || S.isDemo() ? '' : ' Turn reminders on in Settings to get it as a notification.'}`;
     };
     const drawDue = () => {
-      dueText.replaceChildren('Due day', h('small', null, plan.day ? `The ${C.ordinal(plan.day)} of every month` : 'Not set, so there is no reminder'));
+      dueText.replaceChildren('Due day', h('small', null, plan.day ? `The ${C.ordinal(plan.day)} of ${plan.once ? C.monthName(m.year, m.month) : 'every month'}` : 'Not set, so there is no reminder'));
       drawWhen();
       days.replaceChildren(...Array.from({ length: 31 }, (_, i) => h('button', { 'aria-pressed': String(plan.day === i + 1), 'aria-label': C.ordinal(i + 1), onclick: () => { plan.day = plan.day === i + 1 ? undefined : i + 1; drawDue(); due.click(); } }, String(i + 1))));
       const total = C.parseAmount(amount.input.value);
@@ -440,6 +477,11 @@ function planSheet(m, kind, item) {
     };
     const transfer = h('label', { class: 'switch-row' }, icon('swap'), h('span', { class: 'grow' }, 'Paid by bank transfer', feeText),
       h('input', { type: 'checkbox', checked: plan.transfer, onchange: (e) => { plan.transfer = e.target.checked; drawDue(); } }));
+    const repeatText = h('small');
+    const drawRepeat = () => { repeatText.textContent = plan.once ? `Only ${C.monthName(m.year, m.month)}.${budget ? '' : ' If you have not paid it, what is left goes to the next month.'}` : 'Copied each time you start a new month'; };
+    const repeat = h('label', { class: 'switch-row' }, icon('repeat'), h('span', { class: 'grow' }, 'Repeats every month', repeatText),
+      h('input', { type: 'checkbox', checked: !plan.once, onchange: (e) => { plan.once = !e.target.checked; drawRepeat(); if (!budget) drawDue(); } }));
+    drawRepeat();
     if (!budget) { amount.input.addEventListener('input', drawDue); drawDue(); }
     const chips = h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Category' });
     const drawChips = () => chips.replaceChildren(...free.map((c) => h('button', { class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === key), onclick: () => {
@@ -466,9 +508,10 @@ function planSheet(m, kind, item) {
     name.input.addEventListener('input', drawLook);
     drawLook();
     const keepLook = (label) => {
-      if (budget) { if (chosen.icon || chosen.color) S.setLook(`c:${target()}`, chosen); return; }
-      const now = lookOf(label), news = { ...chosen, day: plan.day, time: plan.day && plan.time, early: plan.day && plan.early, transfer: plan.transfer || undefined };
-      if (chosen.icon || ['day', 'time', 'early', 'transfer'].some((k) => now[k] !== news[k])) S.setLook(activityId(label), news);
+      const once = plan.once || undefined;
+      if (budget) { if (chosen.icon || chosen.color || S.looks()[`c:${target()}`]?.once !== once) S.setLook(`c:${target()}`, { ...chosen, once }); return; }
+      const now = lookOf(label), news = { once, ...chosen, day: plan.day, time: plan.day && plan.time, early: plan.day && plan.early, transfer: plan.transfer || undefined };
+      if (chosen.icon || ['once', 'day', 'time', 'early', 'transfer'].some((k) => now[k] !== news[k])) S.setLook(activityId(label), news);
     };
 
     const send = async (button, busy, action, payload, done) => {
@@ -502,7 +545,7 @@ function planSheet(m, kind, item) {
     } }, item ? 'Save' : 'Add');
     const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
     const buttons = [save, remove].filter(Boolean);
-    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, !budget && [due, days, when, transfer], error, save, remove);
+    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, repeat, !budget && [due, days, when, transfer], error, save, remove);
   });
 }
 

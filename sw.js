@@ -6,6 +6,7 @@ const SHELL = [
   './', 'manifest.webmanifest', 'css/theme.css', 'css/app.css',
   'js/bank.js', 'js/boot.js', 'js/calc.js', 'js/charts.js', 'js/demo.js', 'js/dom.js', 'js/entry.js', 'js/icons.js', 'js/look.js', 'js/main.js',
   'js/queue.js', 'js/remind.js', 'js/screens.js', 'js/store.js', 'js/suggest.js',
+  'fonts/poppins-500.woff2', 'fonts/poppins-600.woff2', 'fonts/poppins-700.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ].map((p) => new URL(p, self.registration.scope).href);
 
@@ -52,7 +53,8 @@ self.addEventListener('fetch', (e) => {
 
 // Bill reminders. The push has no content; the bills come from what the app noted on this device.
 async function remind() {
-  const noted = await caches.open('bills').then((c) => c.match(new URL('bills.json', self.registration.scope).href)).then((r) => (r ? r.json() : [])).catch(() => []);
+  const kept = await caches.open('bills').then((c) => c.match(new URL('bills.json', self.registration.scope).href)).then((r) => (r ? r.json() : {})).catch(() => ({}));
+  const { bills: noted = [], others = 0 } = Array.isArray(kept) ? { bills: kept } : kept; // a list: noted by the app before it had a bell
   const now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const bills = noted.map((b) => ({ time: '00:00', early: 1, ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) }));
@@ -62,8 +64,8 @@ async function remind() {
   const [first, ...rest] = due;
   const title = first ? when(first) : 'Reminders are working';
   const body = first ? `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}` : 'No bill needs you right now.';
-  // The same count as "Due now" on Home.
-  await self.navigator?.setAppBadge?.(bills.filter((b) => b.days <= 1 && b.days >= -7).length).catch(() => {});
+  // The same count as the bell on Home.
+  await self.navigator?.setAppBadge?.(others + bills.filter((b) => b.days <= 1 && b.days >= -7).length).catch(() => {});
   await self.registration.showNotification(title, { body, tag: 'bills', icon: 'icons/icon-192.png' });
 }
 self.addEventListener('push', (e) => e.waitUntil(remind()));

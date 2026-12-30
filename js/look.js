@@ -12,7 +12,7 @@ export const COLORS = {
 const known = (table, name) => (Object.hasOwn(table, name ?? '') ? name : undefined);
 
 export const activityId = (activity) => `a:${norm(activity).slice(0, 80)}`;
-/** What is remembered for a name: { icon, day: its bill's due day, time: 'HH:MM' to remind, early: days before, transfer: paid by bank transfer }. */
+/** What is remembered for a name: { icon, day: its bill's due day, time: 'HH:MM' to remind, early: days before, transfer: paid by bank transfer, once: not copied to new months }. */
 export const lookOf = (activity) => S.looks()[activityId(activity)] || {};
 export const colorOf = (key) => known(COLORS, S.looks()[`c:${key}`]?.color) || known(COLORS, key) || 'other';
 /** CSS class that sets --c to the category's colour. */

@@ -1,4 +1,4 @@
-import { h, icon, markFocus, toast } from './dom.js';
+import { h, icon, markFocus, pullToRefresh, toast } from './dom.js';
 import * as screens from './screens.js';
 import * as store from './store.js';
 import { openEntry } from './entry.js';
@@ -56,6 +56,12 @@ route();
 
 store.sync().then(renew);
 addEventListener('online', () => store.sync());
+pullToRefresh(main, async () => {
+  navigator.serviceWorker?.controller?.postMessage('check'); // a newer app too
+  if (store.isDemo()) { toast('This is the demo. Connect your sheet to sync it.'); return; }
+  const ok = await store.sync();
+  toast(ok ? 'Up to date with your sheet' : store.state.netMessage || 'Your sheet cannot be reached right now.');
+});
 let hiddenAt = 0, dayShown = new Date().getDate();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
