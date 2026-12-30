@@ -3,19 +3,6 @@ import { h } from './dom.js';
 import { catClass } from './look.js';
 import { fmtRs, fmtShort, fmtDate, weekday, monthName, monthLabel } from './calc.js';
 
-/** A stack of ten coins in a glass tube, filled to `share` (0 to 1): the part of the month's money that is left. */
-export function coins(share) {
-  const n = Math.max(1, Math.min(10, Math.round(share * 10))), y = (i) => 86 - i * 8; // the top face of coin i, counted from 0
-  const blend = (id, ...stops) => h('linearGradient', { id }, stops.map(([offset, cls]) => h('stop', { offset, class: cls })));
-  return h('svg', { class: 'coins', viewBox: '0 0 80 104', role: 'img', 'aria-label': `${Math.round(share * 100)}% of the money that came in is left` },
-    h('defs', null, blend('side', [0, 'dark'], [0.28, 'lit'], [0.5, 'mid'], [1, 'dark']), blend('face', [0, 'lit'], [1, 'mid'])),
-    h('path', { class: 'tube', d: 'M4 14v80a36 10 0 0 0 72 0V14a36 10 0 0 0-72 0a36 10 0 0 0 72 0' }),
-    Array.from({ length: n }, (_, i) => h('g', null,
-      h('path', { d: `M6 ${y(i)}v8a34 9 0 0 0 68 0v-8z`, fill: 'url(#side)' }),
-      h('ellipse', { cx: 40, cy: y(i), rx: 34, ry: 9, fill: 'url(#face)' }),
-      h('ellipse', { cx: 40, cy: y(i), rx: 27, ry: 6.5, class: 'rim' }))));
-}
-
 /** Thin segmented ring. Rows are { key, label, amount, share }; `middle` is the amount written inside. */
 export function ring(rows, middle, caption) {
   const R = 52, C = 2 * Math.PI * R, gap = rows.length > 1 ? 3 : 0;

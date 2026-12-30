@@ -1,10 +1,11 @@
 // Each screen is a function that returns fresh nodes from the current state.
-import { h, icon, openBubble, openSheet, confirmDelete, swipeRow, toast, turning } from './dom.js';
+import { h, icon, bin, openBubble, openSheet, confirmDelete, swipeRow, toast, turning } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
-import { ring, coins, heatmap, meter, monthColumns } from './charts.js';
+import { ring, heatmap, meter, monthColumns } from './charts.js';
+import { water } from './water.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
@@ -235,13 +236,13 @@ export function home() {
     fact(s.unpaid.length ? `${plural(s.unpaid.length, 'bill')} to pay` : 'No bills to pay', s.toPay, () => go('plan')),
     fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free)));
   const share = s.income > 0 ? s.left / s.income : 0;
-  const slab = h('header', { class: 'slab hero' },
+  const slab = h('header', { class: `slab hero ${s.income > 0 ? 'has-glass' : ''}` },
     h('div', { class: 'slab-top' }, monthNav(all, m), h('div', { class: 'tools' }, bell(), settingsButton())),
     h('div', { class: 'hero-main' }, h('div', { class: 'grow' },
       h('p', { class: 'hero-date' }, longDay(today)),
       h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : !running ? 'Left over' : today < C.monthStart(m) ? `Left for ${C.monthName(m.year, m.month)}` : 'Left this month'), syncBadge()),
       h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
-      h('p', { class: 'allowance' }, allowance)), share > 0 && coins(share)),
+      h('p', { class: 'allowance' }, allowance))),
     running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? s.tracked.length === 1 ? 'What your budget still allows' : `What your ${s.tracked.length} budgets still allow` : 'What is left after the bills still to pay'),
     running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')));
 
@@ -271,7 +272,7 @@ export function home() {
 
   const latest = C.groupByDay(m.entries.filter(C.cycle(m, today).near)) // a mistyped year must not stay on top forever
     .flatMap((g) => g.entries).slice(0, 5);
-  return [slab, h('div', { class: 'body' }, facts, notices(all, m), dueNow, bankList(all, m), where, pay, budgets,
+  return [slab, h('div', { class: 'body' }, s.income > 0 ? h('div', { class: 'shelf' }, water(share), facts) : facts, notices(all, m), dueNow, bankList(all, m), where, pay, budgets,
     section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'more', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
       : h('p', { class: 'empty' }, 'Nothing logged yet. Tap + to add the first entry.')))];
 }
@@ -458,10 +459,10 @@ function tick(m, p) {
     const { same, alike } = C.billLogged(m, p, keys), entry = same.findLast((e) => e.amount === p.amount || e.amount === C.round2(p.amount + C.BANK_FEE));
     if (!entry) { if (setPaid(p, false)) saved(same.length + alike.length ? `Marked as not paid. What you logged stays in ${where}` : 'Marked as not paid'); return; }
     const { id, date, activity, amount } = entry, snap = { date, activity, key: entry.key, amount };
-    confirmDelete(`${p.label} is not paid?`, `Its entry in ${where}, ${C.fmtRs(amount)} on ${C.fmtDate(date)}, is deleted too.`, () => {
+    confirmDelete(`${p.label} is not paid?`, `Its entry in ${where}, ${C.fmtRs(amount)} on ${C.fmtDate(date)}, is removed too.`, () => {
       if (!attempt({ action: 'remove', monthId: m.id, id, snap })) return 'Not saved: this phone has no storage left for the app.';
       setPaid(p, false);
-      return () => saved('Marked as not paid, entry deleted', { label: 'Undo', run: () => { if (attempt({ action: 'add', monthId: m.id, ...snap })) setPaid(p, true); } });
+      return () => saved('Marked as not paid, entry removed', { label: 'Undo', run: () => { if (attempt({ action: 'add', monthId: m.id, ...snap })) setPaid(p, true); } });
     }, 'Not paid');
   };
   if (p.paid) { unpay(p); return; }
@@ -547,7 +548,7 @@ function deletePlan(m, item, after) {
     const back = { label: item.label, amount: item.amount, ...(item.tracks ? { tracks: item.tracks } : { remaining: Math.min(item.amount, Math.max(0, item.remaining)) }) };
     return () => {
       after?.();
-      toast(`Deleted ${item.label}`, item.amount > 0 && { label: 'Undo', run: async () => {
+      toast(`Removed ${item.label}`, item.amount > 0 && { label: 'Undo', run: async () => {
         const again = await S.planWrite('planAdd', m.id, null, back);
         toast(again.ok ? `${item.label} is back` : again.message);
       } });
@@ -564,7 +565,8 @@ function planSheet(m, kind, item) {
   const free = freeCategories(m);
   let key = budget && !item ? free[0].key : null;
   const labelOf = (k) => free.find((c) => c.key === k)?.label;
-  openSheet(item ? `Change ${item.label}` : budget ? 'Add a budget' : 'Add a bill', (close) => {
+  let remove = null;
+  const sheet = openSheet(item ? `Change ${item.label}` : budget ? 'Add a budget' : 'Add a bill', (close) => {
     const text = (label, value, props) => {
       const input = h('input', { type: 'text', autocomplete: 'off', enterkeyhint: 'done', value, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, ...props });
       return { input, field: h('label', { class: 'form-row' }, h('span', null, label), input) };
@@ -684,14 +686,15 @@ function planSheet(m, kind, item) {
       if (item && label === item.label && total === item.amount && payload.remaining == null && !payload.type) { close(); keepLook(label); return; }
       send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => { keepLook(label); toast(item ? `Saved ${label}` : `Added ${label}`); });
     } }, item ? 'Save' : 'Add');
-    const remove = item && h('button', { class: 'more danger', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
+    remove = item && bin(budget ? 'Remove budget' : 'Remove bill', () => deletePlan(m, item, close));
     const buttons = [save, remove].filter(Boolean);
     return [h('div', { class: 'sheet-body' }, budget && !item && chips,
       list(h('div', { class: 'form-row name' }, face, nameInput), amount.field, left && left.field), types,
       budget && list(h('div', { class: 'form-row colour' }, h('span', null, 'Colour'), swatches, shared)),
-      list(repeat, !budget && [due, days, when, transfer]), remove && list(remove)),
+      list(repeat, !budget && [due, days, when, transfer])),
     h('div', { class: 'sheet-foot' }, error, save)];
   });
+  if (remove) sheet.dialog.querySelector('.sheet-head').append(remove);
 }
 
 async function groupBills(e, m) {
@@ -732,7 +735,7 @@ function describe(op) {
   const money = (e) => `${C.nameOf(e)}, ${C.fmtRs(e.amount)}`;
   if (op.action === 'add') return `Add ${money(op)}`;
   if (op.action === 'update') return `Change ${money(op.snap)} to ${money(op)}`;
-  if (op.action === 'remove') return `Delete ${money(op.snap)}`;
+  if (op.action === 'remove') return `Remove ${money(op.snap)}`;
   return `Mark ${op.label} as ${op.paid ? 'paid' : 'not paid'}`;
 }
 

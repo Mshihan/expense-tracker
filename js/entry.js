@@ -1,5 +1,5 @@
 // The add / edit sheet: own keypad, learned suggestions, category, date.
-import { h, icon, openSheet, confirmDelete, toast } from './dom.js';
+import { h, icon, bin, openSheet, confirmDelete, toast } from './dom.js';
 import { catClass, catIcon, colorOf, activityIcon, activityId, lookOf, pickIcon } from './look.js';
 import { todayStr, nameOf, addDays, fmtRs, fmtDate, sumExpr, pressKey, monthLabel, monthName, dateFit, round2, BANK_FEE } from './calc.js';
 import { learn, suggest, keyFor } from './suggest.js';
@@ -24,12 +24,12 @@ export function saved(text, ...actions) {
 export function deleteEntry(entry, monthId, after) {
   const snap = snapOf(entry);
   confirmDelete('Delete this entry?', `${nameOf(snap)}, ${fmtRs(snap.amount)}, ${fmtDate(snap.date)}. It is also removed from your sheet.`, () => {
-    if (!attempt({ action: 'remove', monthId, id: entry.id, snap })) return 'Not deleted: this phone has no storage left for the app.';
+    if (!attempt({ action: 'remove', monthId, id: entry.id, snap })) return 'Not removed: this phone has no storage left for the app.';
     return () => {
       after?.();
       // The sheet takes only named, positive amounts, so an odd entry cannot be put back.
       const valid = snap.activity.trim() && snap.amount > 0;
-      saved(`Deleted ${nameOf(snap)}`, valid && { label: 'Undo', run: () => attempt({ action: 'add', monthId, ...snap, activity: snap.activity.trim() }) });
+      saved(`Removed ${nameOf(snap)}`, valid && { label: 'Undo', run: () => attempt({ action: 'add', monthId, ...snap, activity: snap.activity.trim() }) });
     };
   });
 }
@@ -93,7 +93,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
   }
   const pad = h('div', { class: 'keypad' }, KEYS.map((k) => h('button', {
     class: `key key-${k === '+' ? 'plus' : k === '.' ? 'dot' : k}`,
-    'aria-label': { back: 'Delete last digit', '+': 'Plus, add another amount', '.': 'Decimal point' }[k],
+    'aria-label': { back: 'Erase last digit', '+': 'Plus, add another amount', '.': 'Decimal point' }[k],
     onclick: () => (k === 'save' ? save() : press(k)),
   }, k === 'back' ? icon('erase') : k === 'save' ? 'Save' : k)));
 
@@ -227,6 +227,6 @@ export function openEntry(entry, monthId, preset, onLogged) {
     e.preventDefault();
     button.click();
   });
-  if (entry) sheet.dialog.querySelector('.sheet-head').append(h('button', { class: 'text-btn danger', onclick: () => deleteEntry(entry, s.month.id, () => sheet.close()) }, 'Delete'));
+  if (entry) sheet.dialog.querySelector('.sheet-head').append(bin('Remove entry', () => deleteEntry(entry, s.month.id, () => sheet.close())));
   showChip();
 }

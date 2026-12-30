@@ -129,7 +129,7 @@ export function confirmDelete(title, text, run, verb = 'Delete') {
     const no = h('button', { class: 'btn quiet', onclick: close }, 'Cancel');
     const yes = h('button', { class: 'btn danger', onclick: async () => {
       yes.disabled = no.disabled = true;
-      yes.textContent = 'One moment…';
+      yes.replaceChildren(...turning('One moment…'));
       const res = await run();
       if (typeof res !== 'string') { close(); res?.(); return; }
       error.textContent = res;
@@ -201,13 +201,16 @@ export function pullToRefresh(scroller, run) {
 }
 
 /* ---------- swipe a row left to delete it ---------- */
-const OPEN = 88; // width of the Delete button
+const OPEN = 88; // width of the bin
 let shutOpen = null;
 document.addEventListener?.('pointerdown', (e) => { if (shutOpen && !e.target.closest('.swipe.open')) shutOpen(); }, true);
 
-/** A short swipe shows Delete, a long one asks at once. The same Delete is in the row's edit sheet, so VoiceOver skips this one. */
+/** The red button with a bin, at the right of a sheet's head. */
+export const bin = (label, onclick) => h('button', { class: 'icon-btn bin', 'aria-label': label, onclick }, icon('trash'));
+
+/** A short swipe shows the bin, a long one asks at once. The same bin is in the row's edit sheet, so VoiceOver skips this one. */
 export function swipeRow(row, onDelete) {
-  const button = h('button', { class: 'swipe-delete', tabindex: -1, 'aria-hidden': 'true', onclick: () => { shut(); onDelete(); } }, icon('trash'), 'Delete');
+  const button = h('button', { class: 'swipe-delete', tabindex: -1, 'aria-hidden': 'true', onclick: () => { shut(); onDelete(); } }, icon('trash'));
   const wrap = h('div', { class: 'swipe' }, button, row);
   let start = null, base = 0, dx = 0, moved = false;
   const place = (x) => { dx = x; wrap.style.setProperty('--dx', `${x}px`); };
