@@ -137,10 +137,10 @@ export function cycle(month, today) {
   return { start, end, days, outside: month.entries.filter((e) => !near(e)).length, near };
 }
 
-/** Where + adds: the month on screen while it is still in use (the newest, or today's calendar month), else the newest. */
-export function addTarget(months, shown, today) {
-  const newest = months.at(-1);
-  return shown && (shown === newest || today.startsWith(monthStart(shown).slice(0, 7))) ? shown : newest;
+/** The month shown at launch: the newest one, but not a tab made more than a month ahead. */
+export function launchMonth(months, today) {
+  const [year, month] = today.split('-').map(Number), limit = monthStart(nextMonth({ year, month }));
+  return months.findLast((m) => monthStart(m) <= limit) || months.at(-1);
 }
 
 /** Is `date` too far from this tab to belong there? Then also the tab it fits, when there is one. */

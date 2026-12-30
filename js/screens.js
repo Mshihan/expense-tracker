@@ -8,14 +8,14 @@ import { openEntry, saved } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
 
-/** What the user is looking at. Not saved: every launch starts on the newest month. */
+/** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
 export const ui = { monthId: null, day: null, ringScope: 'day', query: '', filter: null, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
-const current = (all) => all.find((m) => m.id === ui.monthId) || all.at(-1);
-/** The month that + adds to. */
-export const addTo = () => { const all = S.months(); return C.addTarget(all, current(all), C.todayStr())?.id; };
+const current = (all) => all.find((m) => m.id === ui.monthId) || C.launchMonth(all, C.todayStr());
+/** + adds to the month on screen. The add sheet names it, and warns when the date is far from it. */
+export const addTo = () => current(S.months())?.id;
 const setMonth = (id) => { ui.monthId = id; ui.day = null; redraw(); };
 const section = (title, ...body) => h('section', null, h('h2', null, title), ...body);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -88,7 +88,7 @@ function bankList(all, m) {
       const { amount, activity, key, date } = s;
       const note = s.failed ? 'Looks declined, so maybe nothing was paid' : twin ? `Looks logged already: ${C.nameOf(twin)}` : '';
       return h('div', { class: 'row pay bank' },
-        h('button', { class: 'pay-open', onclick: () => openEntry(null, C.addTarget(all, m, date)?.id, { amount: amount ?? '', activity, key, date }, (done) => S.bankDone(msg.id, done)) },
+        h('button', { class: 'pay-open', onclick: () => openEntry(null, m.id, { amount: amount ?? '', activity, key, date }, (done) => S.bankDone(msg.id, done)) },
           h('span', { class: 'grow' }, h('span', { class: 'label' }, activity || 'Payment'),
             h('small', null, `${s.bank}, ${C.dayTitle(date, today)}`), note && h('small', null, h('em', null, note)), h('small', { class: 'raw' }, msg.text)),
           h('span', { class: `num ${key === 'income' ? 'in' : ''}` }, amount == null ? s.foreign : `${key === 'income' ? '+' : ''}${C.fmtRs(amount)}`)),
