@@ -199,7 +199,7 @@ export function discardOp(op) {
   commit({ ...state, ...Q.discard(state, op) });
 }
 
-/** createMonth and fixTotals need the sheet's answer, so they are not queued. */
+/** createMonth, fixTotals and plan changes need the sheet's answer, so they are not queued. */
 const directIds = {};
 export async function direct(action, payload) {
   if (!(await sync({ refresh: false })) || state.queue.length) {
@@ -215,6 +215,15 @@ export async function direct(action, payload) {
     commit({ ...state, months: [...rest, res.month].sort((a, b) => a.year - b.year || a.month - b.month) });
   } else if (res.code === 'AUTH') failNet(res);
   return res;
+}
+
+/** Adds, changes or deletes a plan item. `item` is the one on screen; waiting writes can move its row, so look it up again first. */
+export async function planWrite(action, monthId, item, payload) {
+  if (!item) return direct(action, { monthId, ...payload });
+  await sync({ refresh: false });
+  const alike = (state.months.find((m) => m.id === monthId)?.plan || []).filter((p) => p.label === item.label && p.amount === item.amount);
+  const { row, label, amount } = alike.sort((a, b) => Math.abs(a.row - item.row) - Math.abs(b.row - item.row))[0] || item;
+  return direct(action, { monthId, row, expect: { label, amount }, ...payload });
 }
 
 export async function connect(code) {

@@ -243,14 +243,76 @@ export function insights() {
 }
 
 /* ---------- plan ---------- */
+/** Adds or changes one bill or budget. `kind` is 'bill' or 'budget'; without an `item` it adds. */
+function planSheet(m, kind, item) {
+  const budget = kind === 'budget';
+  const free = m.categories.filter((c) => c.key !== 'income' && !m.plan.some((p) => p.tracks === c.key));
+  let key = budget && !item ? free[0].key : null;
+  const labelOf = (k) => free.find((c) => c.key === k)?.label;
+  openSheet(item ? `Change ${item.label}` : budget ? 'Add a budget' : 'Add a bill', (close) => {
+    const text = (label, value, props) => {
+      const input = h('input', { type: 'text', autocomplete: 'off', enterkeyhint: 'done', value, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, ...props });
+      return { input, field: h('label', { class: 'field named' }, h('span', null, label), input) };
+    };
+    const money = { inputmode: 'decimal', placeholder: '0' };
+    const name = text('Name', item?.label ?? labelOf(key) ?? '', { maxlength: 80, placeholder: budget ? 'Name of the budget' : 'Name of the bill' });
+    const amount = text(budget ? 'Limit for the month' : 'Amount', item ? String(item.amount) : '', money);
+    const left = item && !budget && text('Still to pay', String(item.remaining), money);
+    const error = h('p', { class: 'hint', role: 'status' });
+    const chips = h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Category' });
+    const drawChips = () => chips.replaceChildren(...free.map((c) => h('button', { class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === key), onclick: () => {
+      if (name.input.value === labelOf(key)) name.input.value = c.label;
+      key = c.key;
+      drawChips();
+    } }, icon(c.key), c.label)));
+    if (budget && !item) drawChips();
+
+    const send = async (button, busy, action, payload, done) => {
+      if (S.isDemo()) { error.textContent = 'This is the demo. Connect your sheet to change the plan.'; return; }
+      const word = button.textContent;
+      buttons.forEach((x) => { x.disabled = true; });
+      button.textContent = busy;
+      const res = await S.planWrite(action, m.id, item, payload);
+      if (res.ok) { close(); done(); return; }
+      if (res.code === 'CONFLICT') S.sync();
+      error.textContent = res.code === 'CONFLICT' ? 'The plan changed in the sheet. Close this and open the item again.' : res.message;
+      buttons.forEach((x) => { x.disabled = false; });
+      button.textContent = word;
+    };
+    const save = h('button', { class: 'btn', onclick: () => {
+      const label = name.input.value.trim().replace(/\s+/g, ' '), total = C.parseAmount(amount.input.value);
+      if (!label) { error.textContent = 'Give it a name.'; return; }
+      if (!(total > 0 && total <= 1e9)) { error.textContent = 'Type an amount above zero.'; return; }
+      const payload = { label, amount: total };
+      if (key) payload.tracks = key;
+      if (left) {
+        // Untouched, it follows the new amount: the sheet keeps what was already paid.
+        const rest = C.parseAmount(left.input.value);
+        if (left.input.value !== String(item.remaining)) {
+          if (!(rest >= 0 && rest <= total)) { error.textContent = `Still to pay must be between 0 and ${C.fmtRs(total)}.`; return; }
+          payload.remaining = rest;
+        }
+      }
+      if (item && label === item.label && total === item.amount && payload.remaining == null) { close(); return; }
+      send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => toast(item ? `Saved ${label}` : `Added ${label}`));
+    } }, item ? 'Save' : 'Add');
+    const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => send(remove, 'Deleting…', 'planRemove', {}, () => {
+      const back = { label: item.label, amount: item.amount, ...(item.tracks ? { tracks: item.tracks } : { remaining: Math.min(item.amount, Math.max(0, item.remaining)) }) };
+      toast(`Deleted ${item.label}`, item.amount > 0 && { label: 'Undo', run: async () => {
+        const res = await S.planWrite('planAdd', m.id, null, back);
+        toast(res.ok ? `${item.label} is back` : res.message);
+      } });
+    }) }, budget ? 'Delete budget' : 'Delete bill');
+    const buttons = [save, remove].filter(Boolean);
+    return h('div', { class: 'sheet-body' }, budget && !item && chips, name.field, amount.field, left && left.field, error, save, remove);
+  });
+}
+
 export function plan() {
   const all = S.months(), m = current(all);
   if (!m) return emptyState();
-  const rows = m.plan, tracked = rows.filter((r) => r.tracks), fixed = rows.filter((r) => !r.tracks);
+  const tracked = m.plan.filter((r) => r.tracks), fixed = m.plan.filter((r) => !r.tracks);
   const s = C.summary(m, C.todayStr());
-  if (!rows.length) {
-    return [head('Plan', monthNav(all, m)), h('div', { class: 'body' }, h('p', { class: 'empty' }, `${C.monthLabel(m)} has no plan in the sheet. To add one, put a row with “Commitments”, “Amount” and “Remaining” below the totals, then list the items under it.`))];
-  }
   const toggle = (p) => {
     const set = (item, paid) => {
       try { S.setPaid(m.id, item, paid); return true; } catch { toast('Not saved: this phone has no storage left for the app.'); return false; }
@@ -260,14 +322,21 @@ export function plan() {
     saved('Marked paid', { label: 'Undo', run: () => set(p, false) },
       p.remaining > 0 && { label: `Log ${C.fmtRs(p.remaining)}`, run: () => openEntry(null, m.id, { amount: p.remaining, activity: p.label.slice(0, 80), key }) });
   };
+  const canBudget = m.categories.some((c) => c.key !== 'income' && !tracked.some((p) => p.tracks === c.key));
+  const add = (label, kind) => h('button', { class: 'row add', onclick: () => planSheet(m, kind) }, h('span', { class: 'mark plain' }, icon('plus')), label);
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
-    fixed.length > 0 && section('To pay',
-      h('p', { class: 'soft' }, s.toPay ? `${C.fmtRs(s.toPay)} still to pay, ${plural(s.unpaid.length, 'item')}` : 'Everything is paid.'),
-      h('div', { class: 'list' }, fixed.map((p) => h('button', { class: `row pay ${p.paid ? 'paid' : ''}`, role: 'checkbox', 'aria-checked': String(p.paid), onclick: () => toggle(p) },
-        h('span', { class: 'tick' }, p.paid && icon('check')), h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), !p.paid && p.remaining !== p.amount && h('small', null, `${C.fmtRs(p.remaining)} left of it`)), h('span', { class: 'num' }, C.fmtRs(p.amount)))))),
-    tracked.length > 0 && section('Budgets',
-      tracked.map((p) => h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`)),
-        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`)))))];
+    section('To pay',
+      h('p', { class: 'soft' }, s.toPay ? `${C.fmtRs(s.toPay)} still to pay, ${plural(s.unpaid.length, 'item')}` : fixed.length ? 'Everything is paid.' : 'No bills planned for this month.'),
+      h('div', { class: 'list' }, fixed.map((p) => h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
+        h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => toggle(p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
+        h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}`, onclick: () => planSheet(m, 'bill', p) },
+          h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), !p.paid && p.remaining !== p.amount && h('small', null, `${C.fmtRs(p.remaining)} left of it`)), h('span', { class: 'num' }, C.fmtRs(p.amount)), icon('next')))),
+        add('Add a bill', 'bill'))),
+    section('Budgets',
+      !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
+      tracked.map((p) => h('button', { class: 'cmp budget', 'aria-label': `Change the ${p.label} budget`, onclick: () => planSheet(m, 'budget', p) }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
+        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`))),
+      canBudget && add('Add a budget', 'budget')))];
 }
 
 /* ---------- settings ---------- */

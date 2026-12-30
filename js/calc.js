@@ -44,6 +44,12 @@ export function fmtShort(n) {
 }
 
 /* ---------- keypad: "920+690" ---------- */
+/** A typed amount: "12,500", "Rs 12500" or "920+690". NaN when it is anything else. */
+export function parseAmount(text) {
+  const plain = text.replace(/^\s*rs\.?/i, '').replace(/[\s,]/g, '');
+  return /^\d+(\.\d+)?(\+\d+(\.\d+)?)*$/.test(plain) ? sumExpr(plain) : NaN;
+}
+
 export const sumExpr = (expr) => round2(expr.split('+').reduce((t, p) => t + (Number(p) || 0), 0));
 
 /** `fresh` = the amount was prefilled, so the first digit replaces it. */
