@@ -360,7 +360,7 @@ input[type=checkbox]:disabled { opacity: .5; }
 .fold .icon { width: 20px; height: 20px; transition: transform .2s ease-out; }
 .fold[aria-expanded="true"] .icon { transform: rotate(180deg); }
 .inner .row { padding-left: 20px; --from: 116px; background: color-mix(in oklab, var(--tint) 6%, var(--raise)); }
-.chip[hidden], .days[hidden], .when[hidden] { display: none; }
+.chip[hidden], .days[hidden], .when[hidden], .list[hidden], .switch-row[hidden] { display: none; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .days button { height: 48px; border: 2px solid transparent; border-radius: 12px; background: none padding-box; font: var(--name); font-size: 15px; }
 .days [aria-pressed=true] { background: var(--gloss) padding-box, var(--tint) padding-box; color: light-dark(#fff, #10122a); font-weight: 600; box-shadow: 0 4px 8px -4px var(--s3); }
@@ -381,6 +381,7 @@ input[type=checkbox]:disabled { opacity: .5; }
 .failed p { font: var(--name); }
 .failed small { display: block; }
 .pair { display: flex; gap: 8px; }
+.adds { display: grid; gap: 8px; margin-top: 12px; }
 .pair:not(:first-child) { margin-top: 12px; }
 .stack .pair { margin-top: 0; }
 .palettes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -495,24 +496,27 @@ input[type=checkbox]:disabled { opacity: .5; }
 .lock :focus-visible { outline-color: #fff; }
 .lock h1:focus-visible { outline: 0; }
 .lock > .icon-btn { position: absolute; z-index: 1; right: 16px; top: calc(12px + env(safe-area-inset-top)); color: #fff; background: rgb(255 255 255 / .09); box-shadow: inset 0 1px 0 rgb(255 255 255 / .25); }
-.lock-in { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.lock-badge { width: 56px; height: 56px; display: grid; place-items: center; margin-bottom: 16px; border-radius: 16px; background: rgb(255 255 255 / .12); box-shadow: inset 0 1px 0 rgb(255 255 255 / .3); }
-.lock-badge .icon { width: 28px; height: 28px; }
+.lock-in { height: 100%; display: flex; flex-direction: column; align-items: center; text-align: center; }
+/* What is asked sits in the middle of the free space; the keys stay at the bottom, where a thumb reaches them. */
+.lock-top { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.lock-badge { width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 20px; border-radius: 20px; background: rgb(255 255 255 / .12); box-shadow: inset 0 1px 0 rgb(255 255 255 / .3); }
+.lock-badge .icon { width: 32px; height: 32px; }
 .lock h1 { font: var(--title2); }
-.dots { display: flex; gap: 20px; margin: 24px 0 12px; }
-.dots i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .75); transition: background .1s; }
-.dots .on { background: #fff; }
+.dots { display: flex; gap: 24px; margin: 28px 0 16px; }
+.dots i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .6); transition: background .12s, transform .2s cubic-bezier(.3, 1.6, .6, 1); }
+.dots .on { background: #fff; transform: scale(1.15); }
 .dots.wrong { animation: wrong .4s; }
 @keyframes wrong { 20%, 60% { transform: translateX(-10px); } 40%, 80% { transform: translateX(10px); } }
-.lock-note { min-height: 24px; margin-bottom: 20px; font: var(--sub); }
-.lock-keys { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 24px; }
-.lock-keys button { width: 76px; height: 76px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: rgb(255 255 255 / .13); box-shadow: inset 0 1px 0 rgb(255 255 255 / .28); font: 500 28px/34px var(--f); transition: background .12s; }
-.lock-keys button:active { background: rgb(255 255 255 / .34); }
+.lock-note { min-height: 24px; font: var(--sub); }
+.lock-keys { flex: none; width: 100%; max-width: 360px; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 68px; gap: 12px; }
+.lock-keys button { display: grid; place-items: center; border-radius: 20px; color: #fff; background: rgb(255 255 255 / .13); box-shadow: inset 0 1px 0 rgb(255 255 255 / .26), 0 2px 0 rgb(0 0 0 / .14); font: 500 28px/34px var(--f); transition: background .12s, transform .12s, opacity .12s; }
+.lock-keys button:active { background: rgb(255 255 255 / .32); transform: scale(.96); }
 .lock-keys button:disabled { opacity: .4; }
-.lock-keys .bare { background: none; box-shadow: none; }
-.lock-keys .bare .icon { width: 32px; height: 32px; }
-.lock-forgot { min-height: 44px; margin-top: 20px; padding: 0 16px; color: #fff; font: var(--sub); font-weight: 600; }
-@media (max-height: 740px) { .lock-badge { display: none; } .lock-keys { gap: 10px 24px; } .lock-keys { grid-template-columns: repeat(3, 68px); } .lock-keys button { width: 68px; height: 68px; } .dots { margin-top: 16px; } .lock-note { margin-bottom: 12px; } .lock-forgot { margin-top: 8px; } }
+.lock-keys .side { background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+.lock-keys .side .icon { width: 30px; height: 30px; }
+.lock-forgot { flex: none; min-height: 44px; margin: 12px 0; padding: 0 16px; border-radius: 12px; color: #fff; font: var(--sub); font-weight: 600; }
+.lock-in > .lock-keys:last-child { margin-bottom: 24px; }
+@media (max-height: 740px) { .lock-badge { display: none; } .lock-keys { grid-auto-rows: 60px; gap: 10px; } .dots { margin: 20px 0 12px; } .lock-forgot { margin: 4px 0; } }
 
 /* iPhone SE and the like: everything from the amount to Save stays on screen. */
 @media (max-height: 720px) {

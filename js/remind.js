@@ -1,11 +1,14 @@
 // Bill notifications. The sheet's script sends an empty push when a bill's time has come; sw.js writes the words.
 import { dueBills, fmtRs, todayStr } from './calc.js';
-import { lookOf } from './look.js';
+import { expected, lookOf } from './look.js';
 import * as S from './store.js';
 
 export const dayOf = (label) => lookOf(label).day;
 /** When a bill is mentioned: at its own time, or the usual one from Settings. */
 export const whenOf = ({ time, early }) => ({ time: time || `${String(S.state.remind?.hour ?? 8).padStart(2, '0')}:00`, early: early ?? 1 });
+/** When something scheduled is mentioned: income has its own day and time, a bill's belong to its name. */
+export const ringOf = (p) => (p.income ? { day: p.day, ...whenOf(p) } : { day: dayOf(p.label), ...whenOf(lookOf(p.label)) });
+export const dueSoon = (today) => dueBills(S.months(), dayOf, today, expected);
 /** On iPhone only the installed app can do this. */
 export const canNotify = () => 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
 
@@ -52,7 +55,7 @@ export function alerts() {
   const today = todayStr(), months = S.months(), out = [], add = (kind, n, more) => { if (n) out.push({ kind, n, ...more }); };
   add('auth', S.state.needsAuth ? 1 : 0);
   add('failed', S.failedOps().length);
-  dueBills(months, dayOf, today).filter((b) => b.days <= 1 && b.days >= -7).forEach((b) => add('bill', 1, b));
+  dueSoon(today).filter((b) => b.days <= 1 && b.days >= -7).forEach((b) => add('bill', 1, b));
   add('bank', S.bankWaiting().length);
   const month = months.at(-1), bare = month && !S.state.prefs.noDays ? month.plan.filter((p) => !p.tracks && !p.paid && !dayOf(p.label)) : [];
   add('days', bare.length ? 1 : 0, { bills: bare.length, m: month });
@@ -65,9 +68,9 @@ let noted = '';
 export async function noteBills() {
   const today = todayStr(), list = S.isDemo() ? [] : alerts();
   navigator.setAppBadge?.(countOf(list)).catch(() => {}); // refused until notifications are allowed
-  const bills = S.isDemo() ? [] : dueBills(S.months(), dayOf, today).filter((b) => b.days >= -7 && b.days < 60);
+  const bills = S.isDemo() ? [] : dueSoon(today).filter((b) => b.days >= -7 && b.days < 60);
   const text = JSON.stringify({
-    bills: bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, ...whenOf(lookOf(b.p.label)) })),
+    bills: bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, income: b.p.income, ...whenOf(b.p.income ? b.p : lookOf(b.p.label)) })),
     others: countOf(list.filter((a) => a.kind !== 'bill')),
   });
   if (text === noted || !('caches' in window)) return;

@@ -112,13 +112,14 @@ function askPin(title, check, { face = false, onClose, forgot } = {}) {
     try { if (await askFace()) { keep({ ...kept, wrong: 0, until: 0 }); await check(null); close(); } }
     catch (e) { if (tapped && e?.name !== 'AbortError') say(`${FACE === 'Face ID' ? FACE : 'That'} did not work. Use your PIN.`); }
   }
+  const erase = h('button', { class: 'side', 'aria-label': 'Erase last digit', onclick: () => press('back') }, icon('erase'));
   const digit = (n) => h('button', { 'data-digit': n, onclick: () => press(String(n)) }, String(n));
   const keys = h('div', { class: 'lock-keys' }, [1, 2, 3, 4, 5, 6, 7, 8, 9].map(digit),
-    face && kept?.face ? h('button', { class: 'bare', 'aria-label': `Use ${FACE}`, onclick: () => useFace(true) }, icon('face')) : h('span'),
-    digit(0), h('button', { class: 'bare', 'aria-label': 'Erase last digit', onclick: () => press('back') }, icon('erase')));
+    face && kept?.face ? h('button', { class: 'side', 'aria-label': `Use ${FACE}`, onclick: () => useFace(true) }, icon('face')) : h('span'),
+    digit(0), erase);
   const dialog = h('dialog', { class: 'lock', 'aria-label': title },
     onClose && h('button', { class: 'icon-btn', 'aria-label': 'Close', onclick: () => { close(); onClose(); } }, icon('close')),
-    h('div', { class: 'lock-in' }, h('span', { class: 'lock-badge' }, icon('lock')), heading, dots, note, keys, forgot && h('button', { class: 'lock-forgot', onclick: forgot }, 'Forgot your PIN?')));
+    h('div', { class: 'lock-in' }, h('div', { class: 'lock-top' }, h('span', { class: 'lock-badge' }, icon('lock')), heading, dots, note), keys, forgot && h('button', { class: 'lock-forgot', onclick: forgot }, 'Forgot your PIN?')));
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); if (onClose) { close(); onClose(); } });
   dialog.addEventListener('close', () => { if (!over) dialog.showModal(); }); // a browser may close it after a second Escape
   dialog.addEventListener('keydown', (e) => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('back'); });

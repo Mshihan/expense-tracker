@@ -283,14 +283,22 @@ export function dueDate(m, day) {
   const date = `${m.year}-${pad(m.month)}-${pad(day)}`, end = monthEnd(m);
   return date > end ? end : date;
 }
-export function dueText(date, today) {
+export function dueText(date, today, due = 'Due') {
   const n = daysBetween(today, date);
   if (n < 0) return `${-n} ${n === -1 ? 'day' : 'days'} late`;
-  return n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n < 7 ? `Due in ${n} days` : `Due ${fmtDate(date)}`;
+  return n === 0 ? `${due} today` : n === 1 ? `${due} tomorrow` : n < 7 ? `${due} in ${n} days` : `${due} ${fmtDate(date)}`;
 }
-/** Bills still to pay that have a due day, soonest first. `dayOf(label)` gives the day of the month. */
-export const dueBills = (months, dayOf, today) => months.flatMap((m) => m.plan.filter((p) => !p.tracks && !p.paid && p.remaining > 0 && dayOf(p.label))
-  .map((p) => { const date = dueDate(m, dayOf(p.label)); return { m, p, date, days: daysBetween(today, date) }; })).sort((a, b) => a.days - b.days);
+/** Income that month `m` can expect: `looks` has it under 'i:' and its name. It has come once the month has an Income entry of that name. */
+export function incomesOf(m, looks) {
+  const now = `${m.year}-${pad(m.month)}`;
+  return Object.entries(looks).filter(([id, x]) => id.startsWith('i:') && x.amount > 0 && x.label && (x.once ? x.from === now : !x.from || x.from <= now)).map(([id, x]) => {
+    const came = m.entries.filter((e) => e.key === 'income' && e.amount > 0 && `i:${norm(e.activity).slice(0, 80)}` === id);
+    return { ...x, id, income: true, came, paid: came.length > 0, remaining: came.length ? 0 : x.amount };
+  }).sort((a, b) => (a.day || 32) - (b.day || 32) || (a.label < b.label ? -1 : 1));
+}
+/** What is scheduled, not ticked yet and has a day, soonest first. `dayOf(label)` gives a bill's day of the month, `incomes(m)` a month's expected income. */
+export const dueBills = (months, dayOf, today, incomes = () => []) => months.flatMap((m) => [...m.plan.filter((p) => !p.tracks), ...incomes(m)].filter((p) => !p.paid && p.remaining > 0 && (p.income ? p.day : dayOf(p.label)))
+  .map((p) => { const date = dueDate(m, p.income ? p.day : dayOf(p.label)); return { m, p, date, days: daysBetween(today, date) }; })).sort((a, b) => a.days - b.days);
 export const ordinal = (n) => `${n}${(n % 100 > 10 && n % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 
 /** The next time a bill is mentioned, from month `m` on: { date, time }. `now` is 'YYYY-MM-DDTHH:MM'. */

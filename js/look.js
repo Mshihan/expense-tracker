@@ -1,7 +1,7 @@
 // Which icon and colour things have: what the user chose, else what the name suggests, else the category's own.
 import { h, icon, openSheet } from './dom.js';
 import { PICKS, PATHS, guessIcon } from './icons.js';
-import { norm } from './calc.js';
+import { incomesOf, norm } from './calc.js';
 import * as S from './store.js';
 
 /** Each is a .cat- class in theme.css. The first eight are the categories' own colours. */
@@ -14,6 +14,8 @@ const known = (table, name) => (Object.hasOwn(table, name ?? '') ? name : undefi
 export const activityId = (activity) => `a:${norm(activity).slice(0, 80)}`;
 /** What is remembered for a name: { icon, day: its bill's due day, time: 'HH:MM' to remind, early: days before, transfer: paid by bank transfer, once: not copied to new months }. */
 export const lookOf = (activity) => S.looks()[activityId(activity)] || {};
+export const incomeId = (name) => `i:${norm(name).slice(0, 80)}`;
+export const expected = (m) => incomesOf(m, S.looks());
 export const colorOf = (key) => (key === 'income' ? 'income' : known(COLORS, S.looks()[`c:${key}`]?.color) || known(COLORS, key) || 'other');
 /** CSS class that sets --c to the category's colour. */
 export const catClass = (key) => (key === 'left' ? 'cat-left' : `cat-${colorOf(key)}`); // 'left' is the money left in the ring

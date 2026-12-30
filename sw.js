@@ -63,10 +63,10 @@ async function remind() {
   const bills = noted.map((b) => ({ time: '00:00', early: 1, ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) }));
   // The bill whose time has just come is first; others that had theirs earlier today follow.
   const due = bills.filter((b) => (b.days === b.early || (b.days <= 0 && b.days >= -3)) && b.time <= clock).sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : a.days - b.days));
-  const when = ({ label, days }) => `${label} is ${days === 1 ? 'due tomorrow' : days > 1 ? `due in ${days} days` : days === 0 ? 'due today' : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
+  const when = ({ label, days, income }) => `${label} is ${days === 1 ? `${income ? 'expected' : 'due'} tomorrow` : days > 1 ? `${income ? 'expected' : 'due'} in ${days} days` : days === 0 ? `${income ? 'expected' : 'due'} today` : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
   const [first, ...rest] = due;
   const title = first ? when(first) : 'Reminders are working';
-  const body = first ? `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}` : 'No bill needs you right now.';
+  const body = first ? `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}` : 'Nothing needs you right now.';
   // The same count as the bell on Home.
   await self.navigator?.setAppBadge?.(others + bills.filter((b) => b.days <= 1 && b.days >= -7).length).catch(() => {});
   await self.registration.showNotification(title, { body, tag: 'bills', icon: 'icons/icon-192.png' });
