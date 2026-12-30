@@ -35,6 +35,7 @@ main.addEventListener('swipeshut', catchUp);
 function go(name) {
   document.activeElement?.blur?.();
   screen = name;
+  Object.assign(screens.ui, { allMonths: false, limit: 250 }); // Activity always starts on one month
   history.replaceState(null, '', `#${name}`);
   draw();
   main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -47,7 +48,8 @@ function route() {
   else go('home');
 }
 
-screens.setup({ go, redraw: draw });
+// Buttons take no focus on an iPhone, so a tapped filter would wait for the search field: let go of it first.
+screens.setup({ go, redraw: () => { if (document.activeElement?.matches('input[type=search]')) document.activeElement.blur(); draw(); } });
 store.subscribe(draw);
 store.subscribe(noteBills);
 noteBills();

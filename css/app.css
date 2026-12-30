@@ -179,6 +179,7 @@ section > h2 + p { margin-top: -8px; }
 .day { margin-top: 24px; gap: 8px; }
 .day h2 { display: flex; justify-content: space-between; align-items: baseline; font: var(--headline); }
 .count { margin-top: 16px; }
+.older { margin-top: 24px; }
 
 /* ---------- charts ---------- */
 .ring-wrap { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 12px; }

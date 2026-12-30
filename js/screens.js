@@ -11,14 +11,15 @@ import { learn } from './suggest.js';
 import { alerts, canNotify, countOf, dayOf, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
-export const ui = { monthId: null, day: null, ringScope: 'money', insight: 'days', query: '', filter: null, guide: false };
+export const ui = { monthId: null, day: null, ringScope: 'money', insight: 'days', query: '', filter: null, allMonths: false, limit: 250, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
 const current = (all) => all.find((m) => m.id === ui.monthId) || C.launchMonth(all, C.todayStr());
 /** + adds to the month on screen. The add sheet names it, and warns when the date is far from it. */
 export const addTo = () => current(S.months())?.id;
-const setMonth = (id) => { ui.monthId = id; ui.day = null; redraw(); };
+const setMonth = (id) => { ui.monthId = id; ui.day = null; ui.allMonths = false; ui.limit = 250; redraw(); };
+const setAllMonths = () => { ui.allMonths = true; ui.limit = 250; redraw(); };
 const section = (title, ...body) => h('section', null, h('h2', null, title), ...body);
 /** Text and controls on a raised card. `list` rows bring their own padding. */
 const card = (...body) => h('div', { class: 'card stack' }, ...body);
@@ -26,16 +27,21 @@ const list = (...rows) => h('div', { class: 'list' }, ...rows);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /* ---------- shared pieces ---------- */
-function monthNav(all, m) {
-  return h('button', { class: 'month-name', 'aria-label': `${C.monthLabel(m)}. Choose a month`, onclick: () => pickMonth(all, m) }, C.monthLabel(m), icon('down'));
+/** `every`: also offers all months together (Activity). */
+function monthNav(all, m, every) {
+  const name = every && ui.allMonths ? 'All months' : C.monthLabel(m);
+  return h('button', { class: 'month-name', 'aria-label': `${name}. Choose a month`, onclick: () => pickMonth(all, m, every) }, name, icon('down'));
 }
 
-function pickMonth(all, m) {
+function pickMonth(all, m, every) {
+  const chosen = every && ui.allMonths ? null : m;
   const upcoming = C.nextMonth(all.at(-1));
   openSheet('Choose a month', (close) => h('div', { class: 'sheet-body' },
     list(h('button', { class: 'row', onclick: () => { close(); startMonth(upcoming); } }, h('span', { class: 'mark plain' }, icon('plus')), h('span', { class: 'grow' }, `Start ${C.monthLabel(upcoming)}`))),
-    list([...all].reverse().map((x) => h('button', { class: 'row', 'aria-current': x === m && 'true', onclick: () => { close(); setMonth(x.id); } },
-      h('span', { class: 'grow' }, C.monthLabel(x)), h('span', { class: 'num soft' }, `${C.fmtRs(C.summary(x, C.todayStr()).out)} out`), x === m && icon('check'))))));
+    every && list(h('button', { class: 'row', 'aria-current': !chosen && 'true', onclick: () => { close(); setAllMonths(); } },
+      h('span', { class: 'grow' }, 'All months'), h('span', { class: 'num soft' }, plural(all.reduce((n, x) => n + x.entries.length, 0), 'entry', 'entries')), !chosen && icon('check'))),
+    list([...all].reverse().map((x) => h('button', { class: 'row', 'aria-current': x === chosen && 'true', onclick: () => { close(); setMonth(x.id); } },
+      h('span', { class: 'grow' }, C.monthLabel(x)), h('span', { class: 'num soft' }, `${C.fmtRs(C.summary(x, C.todayStr()).out)} out`), x === chosen && icon('check'))))));
 }
 
 function startMonth({ year, month }) {
@@ -276,27 +282,29 @@ export function activity() {
   const results = h('div');
   const draw = () => {
     const q = C.norm(ui.query);
-    // A search looks through every month; browsing stays inside the chosen one.
-    const found = (q ? all : [m]).flatMap((x) => x.entries.filter((e) => (!ui.filter || e.key === ui.filter) && (!q || C.norm(e.activity).includes(q) || String(e.amount).startsWith(q))).map((e) => ({ ...e, home: x })));
+    const hits = all.flatMap((x) => x.entries.filter((e) => (!ui.filter || e.key === ui.filter) && (!q || C.norm(e.activity).includes(q) || String(e.amount).startsWith(q))).map((e) => ({ ...e, home: x })));
+    const found = ui.allMonths ? hits : hits.filter((e) => e.home === m), others = q || ui.filter ? hits.length - found.length : 0;
     const shown = C.groupByDay(found);
-    let left = 250; // shortcut: long searches show the newest 250; add paging if that is ever not enough
+    let left = ui.limit;
     const groups = [];
     for (const g of shown) { if (left <= 0) break; groups.push({ ...g, entries: g.entries.slice(0, left) }); left -= g.entries.length; }
     const total = (into) => C.fmtRs(C.sum(found.filter((e) => (e.key === 'income') === into))), into = found.some((e) => e.key === 'income'), out = found.some((e) => e.key !== 'income');
     results.replaceChildren(
-      h('p', { class: 'soft count' }, `${plural(found.length, 'entry', 'entries')}${q ? ' in all months' : ''}`, into && [', ', h('b', { class: 'in' }, `${total(true)} in`)], out && `, ${total(false)} out`, `${left < 0 ? '. Showing the newest 250.' : ''}`),
+      h('p', { class: 'soft count' }, `${plural(found.length, 'entry', 'entries')}${ui.allMonths ? ' in all months' : ''}`, into && [', ', h('b', { class: 'in' }, `${total(true)} in`)], out && `, ${total(false)} out`),
+      others ? h('button', { class: 'text-btn others', onclick: setAllMonths }, `Show ${others} more in other months`) : '',
       ...groups.map((g) => h('section', { class: 'day' }, h('h2', null, C.dayTitle(g.date, today), g.date.slice(0, 4) !== today.slice(0, 4) && ` ${g.date.slice(0, 4)}`, h('span', { class: 'num soft' }, g.income > 0 && h('span', { class: 'in' }, `+${C.fmtRs(g.income)}${g.spent ? ' ' : ''}`), g.spent ? C.fmtRs(g.spent) : '')),
         h('div', { class: 'list' }, g.entries.map(({ home: x, ...e }) => entryRow(e, x))))),
+      found.length > ui.limit ? h('button', { class: 'btn quiet older', onclick: () => { ui.limit += 250; draw(); } }, 'Show older entries') : '',
       found.length ? '' : h('p', { class: 'empty' }, q || ui.filter ? 'No entries match.' : 'Nothing logged yet. Tap + to add the first entry.'));
   };
-  const cats = m.categories.filter((c, i, l) => l.findIndex((x) => x.key === c.key) === i);
+  const cats = (ui.allMonths ? [...all].reverse() : [m]).flatMap((x) => x.categories).filter((c, i, l) => l.findIndex((x) => x.key === c.key) === i);
   if (ui.filter && !cats.some((c) => c.key === ui.filter)) ui.filter = null;
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by category' }, [{ key: null, label: 'All' }, ...cats].map((c) => h('button', {
-    class: `chip ${c.key ? catClass(c.key) : ''}`, 'aria-pressed': String(ui.filter === c.key), onclick: () => { ui.filter = c.key; redraw(); },
+    class: `chip ${c.key ? catClass(c.key) : ''}`, 'aria-pressed': String(ui.filter === c.key), onclick: () => { ui.filter = c.key; ui.limit = 250; redraw(); },
   }, c.key && icon(catIcon(c.key)), c.label)));
   draw();
-  return [head('Activity', monthNav(all, m)), h('div', { class: 'body' },
-    h('div', { class: 'field search lift' }, icon('search'), h('input', { type: 'search', placeholder: 'Search all months', 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
+  return [head('Activity', monthNav(all, m, true)), h('div', { class: 'body' },
+    h('div', { class: 'field search lift' }, icon('search'), h('input', { type: 'search', placeholder: ui.allMonths ? 'Search all months' : `Search ${C.monthLabel(m)}`, 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; ui.limit = 250; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
     chips, results)];
 }
 
