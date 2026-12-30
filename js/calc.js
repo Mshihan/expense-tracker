@@ -225,3 +225,21 @@ export function billLogged(month, item, key) {
   const rest = round2(item.amount - sum([...same, ...alike]));
   return { same, alike, due: rest > 0 ? Math.min(item.remaining, rest) : item.remaining, covered: rest <= 0 };
 }
+
+/** What a transfer to another bank costs. */
+export const BANK_FEE = 25;
+
+/** The day a bill is due in that month; day 31 is the last day of a shorter one. */
+export function dueDate(m, day) {
+  const date = `${m.year}-${pad(m.month)}-${pad(day)}`, end = monthEnd(m);
+  return date > end ? end : date;
+}
+export function dueText(date, today) {
+  const n = daysBetween(today, date);
+  if (n < 0) return `${-n} ${n === -1 ? 'day' : 'days'} late`;
+  return n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : n < 7 ? `Due in ${n} days` : `Due ${fmtDate(date)}`;
+}
+/** Bills still to pay that have a due day, soonest first. `dayOf(label)` gives the day of the month. */
+export const dueBills = (months, dayOf, today) => months.flatMap((m) => m.plan.filter((p) => !p.tracks && !p.paid && p.remaining > 0 && dayOf(p.label))
+  .map((p) => { const date = dueDate(m, dayOf(p.label)); return { m, p, date, days: daysBetween(today, date) }; })).sort((a, b) => a.days - b.days);
+export const ordinal = (n) => `${n}${(n % 100 > 10 && n % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;

@@ -12,6 +12,8 @@ export const COLORS = {
 const known = (table, name) => (Object.hasOwn(table, name ?? '') ? name : undefined);
 
 export const activityId = (activity) => `a:${norm(activity).slice(0, 80)}`;
+/** What is remembered for a name: { icon, day: its bill's due day, transfer: paid by bank transfer }. */
+export const lookOf = (activity) => S.looks()[activityId(activity)] || {};
 export const colorOf = (key) => known(COLORS, S.looks()[`c:${key}`]?.color) || known(COLORS, key) || 'other';
 /** CSS class that sets --c to the category's colour. */
 export const catClass = (key) => (key === 'left' ? 'cat-left' : `cat-${colorOf(key)}`); // 'left' is the money left in the ring

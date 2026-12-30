@@ -2,6 +2,7 @@ import { h, icon, markFocus, toast } from './dom.js';
 import * as screens from './screens.js';
 import * as store from './store.js';
 import { openEntry } from './entry.js';
+import { noteBills } from './remind.js';
 
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['add', 'Add'], ['insights', 'Insights'], ['plan', 'Plan']];
 const main = document.querySelector('main'), nav = document.querySelector('nav');
@@ -48,6 +49,8 @@ function route() {
 
 screens.setup({ go, redraw: draw });
 store.subscribe(draw);
+store.subscribe(noteBills);
+noteBills();
 addEventListener('hashchange', route);
 route();
 
@@ -64,6 +67,7 @@ document.addEventListener('visibilitychange', () => {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {}); // the app still works online without it
   navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data === 'bills') go('home');
     if (e.data === 'updated') toast('A new version is ready', { label: 'Reload', run: () => location.reload() });
   });
 }

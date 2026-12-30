@@ -1,7 +1,7 @@
 // The add / edit sheet: own keypad, learned suggestions, category, date.
 import { h, icon, openSheet, confirmDelete, toast } from './dom.js';
-import { catClass, catIcon, colorOf, activityIcon, activityId, pickIcon } from './look.js';
-import { todayStr, nameOf, addDays, fmtRs, fmtDate, sumExpr, pressKey, monthLabel, monthName, dateFit } from './calc.js';
+import { catClass, catIcon, colorOf, activityIcon, activityId, lookOf, pickIcon } from './look.js';
+import { todayStr, nameOf, addDays, fmtRs, fmtDate, sumExpr, pressKey, monthLabel, monthName, dateFit, round2, BANK_FEE } from './calc.js';
 import { learn, suggest, keyFor } from './suggest.js';
 import { months, write, setLook, isDemo } from './store.js';
 
@@ -54,6 +54,12 @@ export function openEntry(entry, monthId, preset, onLogged) {
   const allowed = (key) => !taken.has(key) && cats().some((c) => c.key === key);
   const usual = () => (allowed('expenses') ? 'expenses' : cats().find((c) => c.key !== 'income')?.key);
   const given = s.activity;
+  // A bank transfer adds the bank's fee. Remembered per name, so "Rent" has it the next time by itself.
+  const isTransfer = (name) => lookOf(name).transfer === true;
+  if (entry && isTransfer(given) && entry.amount > BANK_FEE && (entry.amount - BANK_FEE) % 50 === 0) Object.assign(s, { transfer: true, expr: String(round2(entry.amount - BANK_FEE)) });
+  else s.transfer = !entry && isTransfer(given);
+  const totalWith = (transfer) => { const sum = sumExpr(s.expr); return sum > 0 && transfer && s.key !== 'income' ? round2(sum + BANK_FEE) : sum; };
+  const sumUp = () => totalWith(s.transfer);
   if (!s.key) s.key = usual();
   const where = () => monthName(s.month.year, s.month.month);
 
@@ -72,7 +78,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
       const known = keyFor(learned, s.activity);
       if (!s.chosen) s.key = known && allowed(known) ? known : usual();
       hint.textContent = '';
-      drawPicks(); drawChips();
+      recall(); drawPicks(); drawChips();
     },
     onfocus: () => sheet.dialog.classList.add('typing'),
     onblur: () => { sheet.dialog.classList.remove('typing'); window.scrollTo(0, 0); },
@@ -96,13 +102,22 @@ export function openEntry(entry, monthId, preset, onLogged) {
     hint.textContent = '';
     drawAmount(); drawPicks(); drawSave();
   }
+  const fee = h('button', { onclick: () => { s.transfer = !s.transfer; s.asked = true; drawFee(); drawPicks(); } }, icon('swap'), `Transfer +${BANK_FEE}`);
+  function drawFee() {
+    fee.className = 'chip';
+    fee.hidden = s.key === 'income';
+    fee.setAttribute('aria-pressed', String(s.transfer));
+    fee.setAttribute('aria-label', `Bank transfer, adds ${fmtRs(BANK_FEE)}`);
+    drawAmount(); drawSave();
+  }
+  function recall() { if (!entry && !s.asked) s.transfer = isTransfer(s.activity); }
   function drawAmount() {
-    const total = sumExpr(s.expr);
-    const parts = s.expr.includes('+') && h('small', null, s.expr.replaceAll('+', ' + '));
-    amount.replaceChildren(h('span', { class: `figure ${total ? '' : 'empty'}` }, fmtRs(total) + (/\.0?$/.test(s.expr) ? s.expr.match(/\.0?$/)[0] : '')), parts || '');
+    const total = sumUp(), withFee = total !== sumExpr(s.expr);
+    const parts = (withFee || s.expr.includes('+')) && h('small', null, (withFee ? s.expr.replace(/[.+]+$/, '') : s.expr).replaceAll('+', ' + ').replace(/\d+(?=\.|\s|$)/g, (n, at, all) => (all[at - 1] === '.' ? n : Number(n).toLocaleString('en-US'))), withFee && ` + ${BANK_FEE} bank fee`);
+    amount.replaceChildren(h('span', { class: `figure ${total ? '' : 'empty'}` }, fmtRs(total) + (!withFee && /\.0?$/.test(s.expr) ? s.expr.match(/\.0?$/)[0] : '')), parts || '');
   }
   function drawSave() {
-    const total = sumExpr(s.expr);
+    const total = sumUp();
     saveBar.textContent = total ? `Save ${fmtRs(total)} to ${cats().find((c) => c.key === s.key)?.label}` : 'Enter the amount';
   }
   function drawPicks() {
@@ -111,16 +126,18 @@ export function openEntry(entry, monthId, preset, onLogged) {
     const own = suggest(learned, query, 12, s.only);
     const found = own.length ? own : suggest(learned, query, 12);
     const instant = !entry && !given && total > 0;
+    const cost = (name) => fmtRs(totalWith(s.asked ? s.transfer : isTransfer(name)));
     picks.replaceChildren(
-      h('p', { class: 'picks-title' }, !found.length ? 'New activity. It will be suggested next time.' : instant ? `Tap one to save ${fmtRs(total)}` : 'Usual activities'),
+      h('p', { class: 'picks-title' }, !found.length ? 'New activity. It will be suggested next time.' : instant ? (found.every((p) => cost(p.label) === fmtRs(total)) ? `Tap one to save ${fmtRs(total)}` : 'Tap one to save it') : 'Usual activities'),
       h('div', { class: 'picks-row' }, found.map((p) => h('button', {
-        class: `pick ${catClass(p.key)}`, 'aria-label': instant ? `Save ${fmtRs(total)} as ${p.label}` : p.label,
+        class: `pick ${catClass(p.key)}`, 'aria-label': instant ? `Save ${cost(p.label)} as ${p.label}` : p.label,
         onclick: () => choose(p, instant),
       }, icon(activityIcon(p.label, p.key)), h('span', null, p.label)))));
   }
   function choose(p, instant) {
     s.activity = input.value = p.label.slice(0, 80);
     s.icon = null;
+    recall();
     if (!s.chosen) s.key = allowed(p.key) ? p.key : usual();
     if (instant) { save(); return; }
     input.blur();
@@ -133,7 +150,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
     if (on) chips.scrollLeft = on.offsetLeft - chips.offsetLeft - (chips.clientWidth - on.offsetWidth) / 2;
   }
   function drawChips() {
-    drawSave();
+    drawFee();
     chips.replaceChildren(...cats().map((c) => h('button', {
       class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === s.key),
       // A second tap on the same one brings all suggestions back.
@@ -157,7 +174,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
     const other = s.date !== today && s.date !== yesterday;
     const set = (d) => { if (d) { s.date = d; drawDates(); } };
     const day = (d, label) => h('button', { class: 'chip', 'aria-pressed': String(s.date === d), onclick: () => set(d) }, label);
-    dates.replaceChildren(...[day(today, 'Today'), day(yesterday, 'Yesterday'),
+    dates.replaceChildren(...[fee, day(today, 'Today'), day(yesterday, 'Yesterday'),
       h('label', { class: `chip date ${other ? 'on' : ''}` }, h('span', null, other ? fmtDate(s.date) : 'Pick a date'),
         h('input', { type: 'date', value: s.date, 'aria-label': 'Date', onchange: (e) => set(e.target.value) })),
       !entry && all.length > 1 && h('label', { class: 'chip month-pick' },
@@ -168,13 +185,16 @@ export function openEntry(entry, monthId, preset, onLogged) {
         }, [...all].reverse().map((m) => h('option', { value: m.id, selected: m === s.month }, monthLabel(m)))))].filter(Boolean));
   }
   function save() {
-    const total = sumExpr(s.expr);
+    const total = sumUp();
     const activity = s.activity.trim().replace(/\s+/g, ' ');
     if (!(total > 0)) { hint.textContent = total < 0 ? 'The amount must be more than zero.' : 'Type an amount first.'; return; }
     if (total > 1e9) { hint.textContent = 'That amount is too large for the sheet.'; return; }
     if (!activity) { hint.textContent = 'Pick an activity or type a new one.'; return; }
     const next = { date: s.date, activity, key: s.key, amount: total };
-    const keepIcon = () => { if (s.icon) setLook(activityId(activity), { icon: s.icon }); };
+    const keepIcon = () => {
+      const news = { ...(s.icon && { icon: s.icon }), ...(s.asked && s.key !== 'income' && s.transfer !== isTransfer(activity) && { transfer: s.transfer || undefined }) };
+      if (Object.keys(news).length) setLook(activityId(activity), news);
+    };
     if (!entry) {
       const id = attempt({ action: 'add', monthId: s.month.id, ...next });
       if (!id) return;

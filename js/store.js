@@ -13,7 +13,8 @@ const SHAPE = {
   months: (v) => (Array.isArray(v) && v.every((m) => lists(m, 'entries', 'categories', 'plan')) ? v : null),
   queue: (v) => (Array.isArray(v) ? v.filter(isOp) : null), // one broken write must not cost the others
   lastSync: (v) => (Number.isFinite(v) ? v : null),
-  prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon' } : null),
+  prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon', noTip: v.noTip === true } : null),
+  remind: (v) => (isObj(v) && isObj(v.device) && Number.isInteger(v.hour) ? v : null),
   partPaid: (v) => (isObj(v) ? v : null),
   bank: (v) => (lists(v, 'items') && v.items.every((i) => typeof i.text === 'string') ? v : null),
   looks: (v) => (isObj(v) && Object.values(v).every(isObj) ? v : null),
@@ -34,6 +35,7 @@ export const state = {
   prefs: load('prefs', { theme: 'system', palette: 'monsoon' }),
   looks: conn ? load('looks', {}) : {}, // icons and colours, as the script keeps them
   looksNew: conn ? load('looksNew', {}) : {}, // chosen here, not yet at the sheet
+  remind: conn ? load('remind', null) : null, // { hour, device } while this phone gets bill notifications
   net: 'idle', // idle | busy | offline | error
   needsAuth: false,
   netMessage: '',
@@ -68,6 +70,13 @@ function putLooks(all, unsent) {
   try { save('looks', all); save('looksNew', unsent); } catch { /* still shown until a restart */ }
   emit();
 }
+export function setRemind(remind) {
+  state.remind = remind;
+  try { if (remind) save('remind', remind); else localStorage.removeItem('et.remind'); } catch { /* asked again after a restart */ }
+  emit();
+}
+/** A request that is neither queued nor about a month. Never throws. */
+export const ask = (action, payload) => call(state.conn, { action, ...payload });
 const bankOf = (res) => ({ key: res.bankKey || '', items: res.bank || [] }); // an older script sends neither
 
 export const isDemo = () => !state.conn;
@@ -292,7 +301,8 @@ export async function connect(code) {
 }
 
 export function disconnect() {
-  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid', 'bank', 'bankDone', 'looks', 'looksNew']) localStorage.removeItem(`et.${k}`);
-  Object.assign(state, { bank: { key: '', items: [] }, bankDone: [], looks: {}, looksNew: {}, conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
+  if (state.remind) ask('remind', { off: true, device: state.remind.device }); // or the phone would go on being told
+  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid', 'bank', 'bankDone', 'looks', 'looksNew', 'remind']) localStorage.removeItem(`et.${k}`);
+  Object.assign(state, { bank: { key: '', items: [] }, bankDone: [], looks: {}, looksNew: {}, remind: null, conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
   commit({ ...state, months: demoMonths(todayStr()), queue: [] });
 }

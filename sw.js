@@ -5,7 +5,7 @@ const CACHE = 'shell';
 const SHELL = [
   './', 'manifest.webmanifest', 'css/theme.css', 'css/app.css',
   'js/bank.js', 'js/boot.js', 'js/calc.js', 'js/charts.js', 'js/demo.js', 'js/dom.js', 'js/entry.js', 'js/icons.js', 'js/look.js', 'js/main.js',
-  'js/queue.js', 'js/screens.js', 'js/store.js', 'js/suggest.js',
+  'js/queue.js', 'js/remind.js', 'js/screens.js', 'js/store.js', 'js/suggest.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ].map((p) => new URL(p, self.registration.scope).href);
 
@@ -48,4 +48,25 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(caches.open(CACHE).then((c) => c.match(url)).then((hit) => hit || fetch(e.request)));
   // Wait until this page has loaded, so one page never mixes old and new files and it hears about the update.
   if (e.request.mode === 'navigate') e.waitUntil(new Promise((done) => setTimeout(done, 3000)).then(refresh));
+});
+
+// Bill reminders. The push has no content; the bills come from what the app noted on this device.
+async function remind() {
+  const noted = await caches.open('bills').then((c) => c.match(new URL('bills.json', self.registration.scope).href)).then((r) => (r ? r.json() : [])).catch(() => []);
+  const now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const due = noted.map((b) => ({ ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) })).filter((b) => b.days <= 1 && b.days >= -3);
+  const when = ({ label, days }) => `${label} is ${days === 1 ? 'due tomorrow' : days === 0 ? 'due today' : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
+  const [title, body] = !due.length ? ['Reminders are working', 'No bill is due right now.']
+    : due.length === 1 ? [when(due[0]), `${due[0].amount}. Tap to tick it off.`]
+    : [`${due.length} bills to pay`, `${due.map(when).join('. ')}.`];
+  await self.registration.showNotification(title, { body, tag: 'bills', icon: 'icons/icon-192.png' });
+}
+self.addEventListener('push', (e) => e.waitUntil(remind()));
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(async ([open]) => {
+    if (!open) { await self.clients.openWindow('./#home'); return; }
+    await open.focus();
+    open.postMessage('bills');
+  }));
 });

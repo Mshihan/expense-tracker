@@ -212,6 +212,17 @@ i { font-style: normal; }
 .field.named { display: block; margin-top: 14px; }
 .field.named > span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
 .chips.wrap { flex-wrap: wrap; }
+.chip[hidden], .days[hidden] { display: none; }
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; padding: 10px 0; }
+.days button { min-height: 44px; border-radius: 10px; background: var(--raise); font-weight: 600; font-variant-numeric: tabular-nums; }
+.days [aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.sheet-body > .row { margin-top: 12px; }
+.sheet-body .row small { display: block; }
+em.late { display: inline; color: light-dark(#b3261e, #ffb4ab); }
+.tip { position: relative; display: flex; align-items: center; gap: 10px; margin: 12px 0 14px; padding: 8px 2px 8px 14px; border-radius: 14px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 600; line-height: 1.3; }
+.tip p { flex: 1; }
+.tip::after { content: ""; position: absolute; left: 60px; bottom: -6px; width: 14px; height: 14px; border-radius: 0 0 3px; background: inherit; transform: rotate(45deg); }
+.gap { margin: 10px 0; }
 .text-btn.wide { width: 100%; margin-top: 6px; }
 .paid .label, .paid .num { color: var(--soft); text-decoration: line-through; }
 
