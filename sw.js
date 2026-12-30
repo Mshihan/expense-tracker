@@ -1,12 +1,12 @@
 // Offline app shell. Only the files listed here are ever cached; calls to the sheet are never touched.
 // Updates need no version number: after each launch every file is compared with the server's copy,
-// and when any differs the whole set is swapped together and the page is told.
+// and when any differs the whole set is swapped together and the page is told, which then reloads itself.
 const CACHE = 'shell';
 const SHELL = [
   './', 'manifest.webmanifest', 'css/theme.css', 'css/app.css',
   'js/bank.js', 'js/boot.js', 'js/calc.js', 'js/charts.js', 'js/demo.js', 'js/dom.js', 'js/entry.js', 'js/icons.js', 'js/look.js', 'js/main.js',
   'js/queue.js', 'js/remind.js', 'js/screens.js', 'js/store.js', 'js/suggest.js',
-  'fonts/poppins-500.woff2', 'fonts/poppins-600.woff2', 'fonts/poppins-700.woff2',
+  'fonts/poppins-400.woff2', 'fonts/poppins-500.woff2', 'fonts/poppins-600.woff2', 'fonts/poppins-700.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ].map((p) => new URL(p, self.registration.scope).href);
 
@@ -31,17 +31,20 @@ async function refresh() {
   }
   if (!changed) return;
   await Promise.all(list.map((res, i) => cache.put(SHELL[i], res)));
-  for (const client of await self.clients.matchAll()) client.postMessage('updated');
+  await tell();
 }
+const tell = async () => { for (const client of await self.clients.matchAll()) client.postMessage('updated'); };
 
+let replaces = false; // whether an older version was installed
 self.addEventListener('install', (e) => {
   e.waitUntil(fetchAll().then(async (list) => {
+    replaces = await caches.has(CACHE);
     const cache = await caches.open(CACHE);
     await Promise.all(list.map((res, i) => cache.put(SHELL[i], res)));
     await self.skipWaiting();
   }));
 });
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim().then(() => replaces && tell())));
 self.addEventListener('message', (e) => { if (e.data === 'check') e.waitUntil(refresh()); });
 self.addEventListener('fetch', (e) => {
   const url = e.request.url.split(/[?#]/)[0].replace(/index\.html$/, '');

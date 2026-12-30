@@ -70,10 +70,20 @@ document.addEventListener('visibilitychange', () => {
   navigator.serviceWorker?.controller?.postMessage('check');
 });
 
+/** Switches to the app version that was just downloaded, but not under someone's fingers. */
+function applyUpdate() {
+  const busy = document.querySelector('dialog, .bubble, .toast button, .swipe.open, .pull.busy') || document.activeElement?.matches('input, textarea');
+  if (busy) { setTimeout(applyUpdate, 2000); return; }
+  // Never twice in a minute, in case the server hands out two versions in turn.
+  if (Date.now() - Number(sessionStorage.getItem('et.updated')) < 60000) return;
+  sessionStorage.setItem('et.updated', String(Date.now()));
+  location.reload();
+}
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {}); // the app still works online without it
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data === 'bills') go('home');
-    if (e.data === 'updated') toast('A new version is ready', { label: 'Reload', run: () => location.reload() });
+    if (e.data === 'updated') applyUpdate();
   });
 }

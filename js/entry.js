@@ -105,7 +105,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
   }
   const fee = h('button', { onclick: () => { s.transfer = !s.transfer; s.asked = true; drawFee(); drawPicks(); } }, icon('swap'), `Transfer +${BANK_FEE}`);
   function drawFee() {
-    fee.className = 'chip';
+    fee.className = 'chip option';
     fee.hidden = s.key === 'income';
     fee.setAttribute('aria-pressed', String(s.transfer));
     fee.setAttribute('aria-label', `Bank transfer, adds ${fmtRs(BANK_FEE)}`);
@@ -115,7 +115,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
   function drawAmount() {
     const total = sumUp(), withFee = total !== sumExpr(s.expr);
     const parts = (withFee || s.expr.includes('+')) && h('small', null, (withFee ? s.expr.replace(/[.+]+$/, '') : s.expr).replaceAll('+', ' + ').replace(/\d+(?=\.|\s|$)/g, (n, at, all) => (all[at - 1] === '.' ? n : Number(n).toLocaleString('en-US'))), withFee && ` + ${BANK_FEE} bank fee`);
-    amount.replaceChildren(h('span', { class: `figure ${total ? '' : 'empty'}` }, fmtRs(total) + (!withFee && /\.0?$/.test(s.expr) ? s.expr.match(/\.0?$/)[0] : '')), parts || '');
+    amount.replaceChildren(h('span', { class: `figure ${!total ? 'empty' : s.key === 'income' ? 'in' : ''}` }, fmtRs(total) + (!withFee && /\.0?$/.test(s.expr) ? s.expr.match(/\.0?$/)[0] : '')), parts || '');
   }
   function drawSave() {
     const total = sumUp();
@@ -129,7 +129,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
     const instant = !entry && !given && total > 0;
     const cost = (name) => fmtRs(totalWith(s.asked ? s.transfer : isTransfer(name)));
     picks.replaceChildren(
-      h('p', { class: 'picks-title' }, !found.length ? 'New activity. It will be suggested next time.' : instant ? (found.every((p) => cost(p.label) === fmtRs(total)) ? `Tap one to save ${fmtRs(total)}` : 'Tap one to save it') : 'Usual activities'),
+      h('p', { class: 'picks-title' }, !found.length ? 'New activity. It will be suggested next time.' : instant ? (found.every((p) => cost(p.label) === fmtRs(total)) ? `Tap one to save ${fmtRs(total)}` : 'Tap one to save it now') : 'Usual activities'),
       h('div', { class: 'picks-row' }, found.map((p) => h('button', {
         class: `pick ${catClass(p.key)}`, 'aria-label': instant ? `Save ${cost(p.label)} as ${p.label}` : p.label,
         onclick: () => choose(p, instant),

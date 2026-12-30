@@ -4,14 +4,14 @@ import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, a
 import * as C from './calc.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
-import { ring, heatmap, meter, monthColumns } from './charts.js';
+import { ring, coins, heatmap, meter, monthColumns } from './charts.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
 import { alerts, canNotify, countOf, dayOf, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
-export const ui = { monthId: null, day: null, ringScope: 'money', query: '', filter: null, guide: false };
+export const ui = { monthId: null, day: null, ringScope: 'money', insight: 'days', query: '', filter: null, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
@@ -20,6 +20,9 @@ const current = (all) => all.find((m) => m.id === ui.monthId) || C.launchMonth(a
 export const addTo = () => current(S.months())?.id;
 const setMonth = (id) => { ui.monthId = id; ui.day = null; redraw(); };
 const section = (title, ...body) => h('section', null, h('h2', null, title), ...body);
+/** Text and controls on a raised card. `list` rows bring their own padding. */
+const card = (...body) => h('div', { class: 'card stack' }, ...body);
+const list = (...rows) => h('div', { class: 'list' }, ...rows);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /* ---------- shared pieces ---------- */
@@ -29,10 +32,10 @@ function monthNav(all, m) {
 
 function pickMonth(all, m) {
   const upcoming = C.nextMonth(all.at(-1));
-  openSheet('Choose a month', (close) => h('div', { class: 'sheet-body list' },
-    h('button', { class: 'row', onclick: () => { close(); startMonth(upcoming); } }, h('span', { class: 'mark plain' }, icon('plus')), h('span', { class: 'grow' }, `Start ${C.monthLabel(upcoming)}`)),
-    [...all].reverse().map((x) => h('button', { class: 'row', 'aria-current': x === m && 'true', onclick: () => { close(); setMonth(x.id); } },
-      h('span', { class: 'grow' }, C.monthLabel(x)), h('span', { class: 'num soft' }, `${C.fmtRs(C.summary(x, C.todayStr()).out)} out`), x === m && icon('check')))));
+  openSheet('Choose a month', (close) => h('div', { class: 'sheet-body' },
+    list(h('button', { class: 'row', onclick: () => { close(); startMonth(upcoming); } }, h('span', { class: 'mark plain' }, icon('plus')), h('span', { class: 'grow' }, `Start ${C.monthLabel(upcoming)}`))),
+    list([...all].reverse().map((x) => h('button', { class: 'row', 'aria-current': x === m && 'true', onclick: () => { close(); setMonth(x.id); } },
+      h('span', { class: 'grow' }, C.monthLabel(x)), h('span', { class: 'num soft' }, `${C.fmtRs(C.summary(x, C.todayStr()).out)} out`), x === m && icon('check'))))));
 }
 
 function startMonth({ year, month }) {
@@ -55,13 +58,13 @@ function startMonth({ year, month }) {
       button.textContent = `Start ${name}`;
       S.sync();
     } }, `Start ${name}`);
-    return h('div', { class: 'sheet-body' },
-      h('p', null, `Adds a tab to your sheet with the same columns as ${C.monthLabel(newest)}. Its entries are not copied.`),
+    return [h('div', { class: 'sheet-body' },
+      card(h('p', null, `Adds a tab to your sheet with the same columns as ${C.monthLabel(newest)}. Its entries are not copied.`),
       newest.plan.length > 0 && h('p', null, `${plural(newest.plan.length - once.length, 'plan item')} that repeat${newest.plan.length - once.length === 1 ? 's' : ''} ${newest.plan.length - once.length === 1 ? 'is' : 'are'} copied.`,
         owed.length > 0 && ` Not paid yet, so coming along: ${owed.map((p) => `${p.label}, ${C.fmtRs(p.remaining)}`).join('; ')}.`,
-        gone.length > 0 && ` Staying behind: ${gone.map((p) => p.label).join(', ')}.`),
-      h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, 'Bring forward what is left', h('small', null, left > 0 ? `${C.fmtRs(left)} becomes the first income` : 'Nothing is left to bring forward')), carry),
-      error, button);
+        gone.length > 0 && ` Staying behind: ${gone.map((p) => p.label).join(', ')}.`)),
+      list(h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, 'Bring forward what is left', h('small', null, left > 0 ? `${C.fmtRs(left)} becomes the first income` : 'Nothing is left to bring forward')), carry))),
+    h('div', { class: 'sheet-foot' }, error, button)];
   });
 }
 
@@ -108,21 +111,21 @@ function reminderSettings() {
     toast((await run()) || done);
     b.disabled = false;
   };
-  const about = h('p', { class: 'soft' }, 'Each bill has its own day and time: tap it in the plan. If you do not tick it, you are told once a day for three days more. The number on the app icon is how many bills are due now.');
+  const about = h('p', { class: 'soft' }, 'Tap a bill in Plan to set its day and time. Until you tick it, you are reminded once a day, for three days at most.');
   if (remind) {
-    return section('Bill reminders', h('p', null, 'On for this device. Usual time, for bills without their own:'),
-      h('div', { class: 'gap' }, seg('Time', [[8, '8 am'], [12, '12 noon'], [18, '6 pm']], remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.'))), about,
+    return section('Bill reminders', card(h('p', null, 'On for this device. Usual time, for bills without their own:'),
+      seg('Time', [[8, '8 am'], [12, '12 noon'], [18, '6 pm']], remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.')), about,
       h('div', { class: 'pair' }, h('button', { class: 'btn small quiet', onclick: act(() => setHour(remind.hour), 'Sent. It arrives in a few seconds.') }, 'Send a test'),
-        h('button', { class: 'btn small quiet', onclick: act(turnOff, 'Reminders are off') }, 'Turn off')));
+        h('button', { class: 'btn small quiet', onclick: act(turnOff, 'Reminders are off') }, 'Turn off'))));
   }
-  return section('Bill reminders', about, canNotify() ? h('button', { class: 'btn', onclick: startReminders }, 'Turn on reminders')
-    : h('p', null, 'To turn them on, open the app from its icon on your Home Screen. iPhone does not allow notifications in Safari.'));
+  return section('Bill reminders', card(about, canNotify() ? h('button', { class: 'btn', onclick: startReminders }, 'Turn on reminders')
+    : h('p', null, 'To turn them on, open the app from its icon on your Home Screen. iPhone does not allow notifications in Safari.')));
 }
 function bankSetup() {
   const copy = (label, value) => h('button', { class: 'btn small quiet', onclick: async () => {
     try { await navigator.clipboard.writeText(value); toast(`${label} copied`); } catch { toast('Copying was not allowed.'); }
   } }, `Copy ${label.toLowerCase()}`);
-  return section('Bank messages', h('p', { class: 'soft' }, 'Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
+  return section('Bank messages', card(h('p', { class: 'soft' }, 'Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
     h('div', { class: 'steps' }, h('details', null, h('summary', null, 'Set it up on this iPhone'), h('ol', null,
       h('li', null, 'Open Shortcuts, then Automation, then New Automation, and choose Message.'),
       h('li', null, 'In Message Contains, type LKR. That covers every bank that writes it. Choose Run Immediately, then Next.'),
@@ -130,12 +133,12 @@ function bankSetup() {
       h('li', null, 'Open its details. Set Method to POST and Request Body to JSON.'),
       h('li', null, 'Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.'),
       h('li', null, 'Tap Done. The play button has no message to send, so it always says so: wait for a real text.')),
-      h('div', { class: 'pair' }, copy('Address', S.state.conn.u), copy('Key', S.state.bank.key)))));
+      h('div', { class: 'pair' }, copy('Address', S.state.conn.u), copy('Key', S.state.bank.key))))));
 }
 
 function notices(all, m) {
   const out = [];
-  const note = (text, label, run, cls = '') => out.push(h('div', { class: `notice ${cls}` }, h('p', null, text), h('button', { onclick: run }, label)));
+  const note = (text, label, run, cls = '') => out.push(h('div', { class: `card notice ${cls}` }, h('p', null, text), h('button', { class: 'btn small', onclick: run }, label)));
   const failed = S.failedOps().length;
   if (S.isDemo()) note('This is a demo. All of it is invented.', 'Connect my sheet', () => go('settings'));
   if (S.state.needsAuth) note('Your sheet no longer accepts this phone. New entries are kept here until you reconnect.', 'Reconnect', () => go('settings'), 'bad');
@@ -159,7 +162,7 @@ function syncBadge() {
   return h('button', { class: `sync ${net === 'idle' && !waiting ? '' : 'attention'}`, 'aria-label': `${text}. Sync now`, onclick: () => S.sync() }, text);
 }
 
-const emptyState = () => [head('Home', settingsButton()), h('div', { class: 'body' }, notices([]),
+const emptyState = () => [h('header', { class: 'slab plain' }, h('div', { class: 'slab-top' }, h('div', { class: 'title' }, h('h1', null, 'Home'), demoTag()), settingsButton())), h('div', { class: 'body' }, notices([]),
   h('p', { class: 'empty' }, S.state.net === 'busy' ? 'Reading your sheet…' : S.state.netMessage || 'No month tabs were found in the sheet. A month tab starts with the month name, like “March 2026 Expense”.'),
   h('button', { class: 'btn', onclick: () => S.sync() }, 'Sync now'))];
 /** The bell with its count, and the bubble that lists what waits. */
@@ -209,31 +212,34 @@ export function home() {
   const today = C.todayStr();
   const s = C.summary(m, today), free = C.round2(s.left - s.toPay);
   const running = s.daysLeft > 0;
-  const catLabel = (key) => m.categories.find((c) => c.key === key)?.label || key;
 
   const allowance = !running ? [h('strong', null, `${whole(C.pace(m, today).average)} a day`), ' was the day-to-day average']
+    : s.perDay && s.daysLeft === 1 ? [h('strong', null, C.fmtRs(s.perDay)), ' to spend today']
     : s.perDay ? [h('strong', null, `${C.fmtRs(s.perDay)} a day`), ` for ${plural(s.daysLeft, 'day')}`]
     : `Nothing free to spend: ${whyNothing(s)}`;
   const byPlan = s.spendable === s.planLeft;
 
   const show = (filter) => () => { ui.filter = filter; go('activity'); };
-  const fact = (label, value, onclick) => h(onclick ? 'button' : 'div', { class: 'fact', onclick }, h('span', null, label), h('strong', null, whole(value)));
+  const fact = (label, value, onclick, cls) => h(onclick ? 'button' : 'div', { class: 'fact', onclick }, h('small', null, label), h('strong', { class: cls }, whole(value)));
+  const facts = h('div', { class: 'card facts lift' },
+    fact('Money in', s.income, show('income'), 'in'),
+    fact('Money out', s.out, show(null)),
+    fact(s.unpaid.length ? `${plural(s.unpaid.length, 'bill')} to pay` : 'No bills to pay', s.toPay, () => go('plan')),
+    fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free)));
+  const share = s.income > 0 ? s.left / s.income : 0;
   const slab = h('header', { class: 'slab hero' },
     h('div', { class: 'slab-top' }, monthNav(all, m), h('div', { class: 'tools' }, bell(), settingsButton())),
-    h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
-    h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : running ? 'left this month' : 'left over'), syncBadge()),
-    h('div', { class: 'facts' },
-      fact('Money in', s.income, show('income')),
-      fact('Money out', s.out, show(null)),
-      fact(s.unpaid.length ? `${plural(s.unpaid.length, 'bill')} to pay` : 'No bills to pay', s.toPay, () => go('plan')),
-      fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free))),
-    h('p', { class: 'allowance' }, allowance),
-    running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? `Left in your plan for ${s.tracked.map(catLabel).join(', ')}` : 'What is left after the bills still to pay'),
+    h('div', { class: 'hero-main' }, h('div', { class: 'grow' },
+      h('p', { class: 'hero-date' }, longDay(today)),
+      h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : !running ? 'Left over' : today < C.monthStart(m) ? `Left for ${C.monthName(m.year, m.month)}` : 'Left this month'), syncBadge()),
+      h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
+      h('p', { class: 'allowance' }, allowance)), share > 0 && coins(share)),
+    running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? s.tracked.length === 1 ? 'What your budget still allows' : `What your ${s.tracked.length} budgets still allow` : 'What is left after the bills still to pay'),
     running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')));
 
   const scope = ui.ringScope, parts = C.breakdown(m, scope);
   const middle = scope === 'money' && s.left > 0 ? [s.left, 'left'] : [parts.total, scope === 'day' ? 'day to day' : 'all out'];
-  const where = section('Where your money is',
+  const where = section('Where your money is', h('div', { class: 'card' },
     seg('Show', [['money', 'My money'], ['day', 'Day to day'], ['all', 'All spending']], scope, (v) => { ui.ringScope = v; redraw(); }),
     parts.rows.length ? h('div', { class: 'ring-wrap' }, ring(parts.rows, ...middle),
       h('ul', { class: 'legend' }, parts.rows.map((r) => {
@@ -241,10 +247,10 @@ export function home() {
         return h('li', null, r.key === 'left' ? h('div', { class: catClass(r.key) }, line)
           : h('button', { class: catClass(r.key), 'aria-label': `${r.label}, ${C.fmtRs(r.amount)}. Show entries`, onclick: show(r.key) }, line));
       })))
-      : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.'));
+      : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
   const limits = m.plan.filter((p) => p.tracks);
-  const budgets = limits.length > 0 && section('Budgets', limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan'))));
+  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan')))));
 
   // Whatever month is on screen, bills due by tomorrow or up to a week late come first.
   const dated = C.dueBills(all, dayOf, today), urgent = dated.filter((b) => b.days <= 1 && b.days >= -7);
@@ -253,12 +259,12 @@ export function home() {
   const later = s.unpaid.filter((p) => !urgent.some((b) => b.p === p)).sort((x, y) => (when(x) === when(y) ? 0 : when(x) - when(y)));
   const pay = later.length > 0 && section('Still to pay',
     h('div', { class: 'list' }, later.slice(0, 4).map((p) => billRow(m, p, today)),
-      later.length > 4 && h('button', { class: 'row slim total', onclick: () => go('plan') }, h('span', { class: 'grow' }, `See all ${s.unpaid.length} in the plan`), h('span', { class: 'num' }, C.fmtRs(s.toPay)))));
+      later.length > 4 && h('button', { class: 'more', onclick: () => go('plan') }, `See all ${s.unpaid.length}, ${C.fmtRs(s.toPay)}`)));
 
   const latest = C.groupByDay(m.entries.filter(C.cycle(m, today).near)) // a mistyped year must not stay on top forever
     .flatMap((g) => g.entries).slice(0, 5);
-  return [slab, h('div', { class: 'body' }, notices(all, m), dueNow, bankList(all, m), where, pay, budgets,
-    section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'text-btn', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
+  return [slab, h('div', { class: 'body' }, facts, notices(all, m), dueNow, bankList(all, m), where, pay, budgets,
+    section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'more', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
       : h('p', { class: 'empty' }, 'Nothing logged yet. Tap + to add the first entry.')))];
 }
 
@@ -276,10 +282,10 @@ export function activity() {
     let left = 250; // shortcut: long searches show the newest 250; add paging if that is ever not enough
     const groups = [];
     for (const g of shown) { if (left <= 0) break; groups.push({ ...g, entries: g.entries.slice(0, left) }); left -= g.entries.length; }
-    const spent = C.sum(found.filter((e) => e.key !== 'income'));
+    const total = (into) => C.fmtRs(C.sum(found.filter((e) => (e.key === 'income') === into))), into = found.some((e) => e.key === 'income'), out = found.some((e) => e.key !== 'income');
     results.replaceChildren(
-      h('p', { class: 'soft count' }, `${plural(found.length, 'entry', 'entries')}${q ? ' in all months' : ''}, ${C.fmtRs(spent)} out${left < 0 ? '. Showing the newest 250.' : ''}`),
-      ...groups.map((g) => h('section', { class: 'day' }, h('h2', null, C.dayTitle(g.date, today), g.date.slice(0, 4) !== today.slice(0, 4) && ` ${g.date.slice(0, 4)}`, h('span', { class: 'num soft' }, g.spent ? C.fmtRs(g.spent) : '')),
+      h('p', { class: 'soft count' }, `${plural(found.length, 'entry', 'entries')}${q ? ' in all months' : ''}`, into && [', ', h('b', { class: 'in' }, `${total(true)} in`)], out && `, ${total(false)} out`, `${left < 0 ? '. Showing the newest 250.' : ''}`),
+      ...groups.map((g) => h('section', { class: 'day' }, h('h2', null, C.dayTitle(g.date, today), g.date.slice(0, 4) !== today.slice(0, 4) && ` ${g.date.slice(0, 4)}`, h('span', { class: 'num soft' }, g.income > 0 && h('span', { class: 'in' }, `+${C.fmtRs(g.income)}${g.spent ? ' ' : ''}`), g.spent ? C.fmtRs(g.spent) : '')),
         h('div', { class: 'list' }, g.entries.map(({ home: x, ...e }) => entryRow(e, x))))),
       found.length ? '' : h('p', { class: 'empty' }, q || ui.filter ? 'No entries match.' : 'Nothing logged yet. Tap + to add the first entry.'));
   };
@@ -290,22 +296,76 @@ export function activity() {
   }, c.key && icon(catIcon(c.key)), c.label)));
   draw();
   return [head('Activity', monthNav(all, m)), h('div', { class: 'body' },
-    h('div', { class: 'field' }, h('input', { type: 'search', placeholder: 'Search all months', 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
+    h('div', { class: 'field search lift' }, icon('search'), h('input', { type: 'search', placeholder: 'Search all months', 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
     chips, results)];
 }
 
 /* ---------- insights ---------- */
-export function insights() {
-  const all = S.months(), m = current(all);
-  if (!m) return emptyState();
-  const today = C.todayStr();
-  const i = all.indexOf(m), prev = all[i - 1];
-  const p = C.pace(m, today), before = prev && C.pace(prev, today).average;
-  const s = C.summary(m, today), top = C.breakdown(m).rows[0], biggest = C.topActivities(m);
-  const tile = (label, value, note) => h('div', { class: 'tile' }, h('span', null, label), h('strong', null, value), h('small', null, note));
-  const recent = all.slice(Math.max(0, Math.min(i - 2, all.length - 6)), Math.max(0, Math.min(i - 2, all.length - 6)) + 6)
-    .map((x) => { const y = C.summary(x, today); return { id: x.id, year: x.year, month: x.month, day: y.day, committed: C.round2(y.out - y.day) }; });
+const longDay = (d) => C.fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' });
+const weekdayName = (i, style = 'long') => C.fmtDate(`2024-01-0${i + 1}`, { weekday: style }); // 1 January 2024 was a Monday
+const amountIn = (n) => h('span', { class: 'num in' }, `+${C.fmtRs(n)}`);
 
+/** Money in against money out: the green of the bar is what was kept. */
+function flowCard(m, prev, today) {
+  const s = C.summary(m, today), before = prev && C.summary(prev, today);
+  const versus = (now, then) => { const d = C.round2(now - then); return !before ? '' : d === 0 ? `Same as ${C.monthName(prev.year, prev.month)}` : `${C.fmtShort(Math.abs(d))} ${d > 0 ? 'more' : 'less'} than ${C.monthName(prev.year, prev.month, 'short')}`; };
+  const side = (label, value, note, cls) => h('div', { class: 'grow' }, h('small', null, label), h('strong', { class: cls }, value), note && h('small', null, note));
+  return h('div', { class: 'card lift flow' },
+    h('div', { class: 'flow-sides' }, side('Money in', whole(s.income), versus(s.income, before?.income), 'in'), side('Money out', whole(s.out), versus(s.out, before?.out))),
+    s.income > 0 && h('div', { class: `flow-bar ${s.left < 0 ? 'over' : ''}`, 'aria-hidden': 'true' }, h('i', { vars: { w: Math.min(1, s.out / s.income) } })),
+    h('p', { class: 'soft' }, !s.income ? 'No income in this month yet.' : s.left < 0 ? ['You spent ', h('b', { class: 'over' }, whole(-s.left)), ' more than came in.']
+      : ['You kept ', h('b', { class: 'in' }, whole(s.left)), `, ${Math.round((s.left / s.income) * 100)}% of what came in.`]));
+}
+
+/** One day in full, with arrows to the days beside it. */
+function dayCard(m, cyc, date, today) {
+  const d = C.dayInsight(m, date, today), past = cyc.days.filter((x) => !x.future), at = past.findIndex((x) => x.date === date);
+  const step = (by, label, name) => h('button', { class: 'icon-btn', 'aria-label': label, disabled: !past[at + by], onclick: () => { ui.day = past[at + by].date; redraw(); } }, icon(name));
+  const month = C.monthName(m.year, m.month), times = d.average > 0 ? d.spent / d.average : 0;
+  const compared = !d.spent && date === today ? 'Nothing spent so far today.' : !d.spent ? `No day-to-day spending. ${d.quiet === 1 ? `The only such day in ${month}.` : `${month} has ${d.quiet} days like this.`}`
+    : times >= 1.95 ? `${times.toFixed(1).replace(/\.0$/, '')} times your usual day of ${whole(d.average)}`
+    : times > 1.1 ? `${Math.round((times - 1) * 100)}% more than your usual day of ${whole(d.average)}`
+    : times < 0.9 ? `${Math.round((1 - times) * 100)}% less than your usual day of ${whole(d.average)}` : `About your usual day of ${whole(d.average)}`;
+  const place = d.rank === 1 ? 'The most expensive day' : d.rank && d.rank <= 5 ? `${C.ordinal(d.rank)} most expensive day` : '';
+  const fixed = C.round2(d.out - d.spent);
+  return [h('div', { class: 'card day-card' },
+    h('div', { class: 'day-head' }, step(-1, 'Day before', 'back'), h('div', { class: 'grow' }, h('h3', null, longDay(date)), h('small', null, date === today ? 'Today' : place || plural(d.entries.length, 'entry', 'entries'))), step(1, 'Day after', 'next')),
+    h('div', { class: 'flow-sides' },
+      h('div', { class: 'grow' }, h('small', null, 'Spent'), h('strong', { class: 'big-num' }, whole(d.out)), fixed > 0 && h('small', null, `${whole(fixed)} of it for debts, bills and savings`)),
+      d.income > 0 && h('div', { class: 'grow' }, h('small', null, 'Came in'), h('strong', { class: 'big-num in' }, `+${whole(d.income)}`))),
+    h('div', { class: 'stack' }, h('p', null, compared), d.highest > 0 && meter('c-tint', d.spent, d.highest, d.average),
+      d.spent > 0 && h('small', null, `The upright mark is your usual day.${d.sameWeekday > 0 ? ` A ${weekdayName(C.weekday(date))} is usually ${whole(d.sameWeekday)}.` : ''}`)),
+    d.rows.length > 1 && h('div', { class: 'stack' }, h('p', null, 'By category'), h('div', { class: 'split', 'aria-hidden': 'true' }, d.rows.map((r) => h('i', { class: catClass(r.key), vars: { w: r.share } }))),
+      h('ul', { class: 'key-line' }, d.rows.map((r) => h('li', { class: catClass(r.key) }, h('i'), `${r.label} ${Math.round(r.share * 100)}%`))))),
+  d.entries.length > 0 && list(d.entries.map((e) => entryRow(e, m)))];
+}
+
+function daysView(m, today) {
+  const cyc = C.cycle(m, today), p = C.pace(m, today), past = cyc.days.filter((d) => !d.future);
+  const now = past.find((d) => d.date === today);
+  const picked = past.some((d) => d.date === ui.day) ? ui.day : (past.findLast((d) => m.entries.some((e) => e.date === d.date)) || now)?.date;
+  const week = C.byWeekday(m, today), dearest = week.indexOf(Math.max(...week)), most = Math.max(1, ...week);
+  const tile = (label, value, note, onclick) => h(onclick ? 'button' : 'div', { class: 'tile', onclick }, h('small', null, label), h('strong', null, value), h('small', null, note));
+  const quiet = past.filter((d) => !d.spent).length;
+  return [
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Day by day'),
+      now && h('button', { class: 'text-btn today-btn', onclick: () => { ui.day = today; redraw(); } }, h('i'), `Today, ${C.fmtDate(today, { weekday: 'short', day: 'numeric', month: 'short' })}`)),
+    h('div', { class: 'card heat-card' }, heatmap(cyc, today, picked, (d) => { ui.day = d; redraw(); }),
+      h('p', { class: 'scale' }, cyc.days.some((d) => d.income) && h('span', { class: 'grow' }, h('i', { class: 'dot' }), 'Money in'), 'Less', [1, 2, 3, 4, 5].map((n) => h('i', { class: `heat-${n}` })), 'More')),
+      picked && dayCard(m, cyc, picked, today),
+      cyc.outside > 0 && h('p', { class: 'soft' }, `${plural(cyc.outside, 'entry has a date', 'entries have dates')} far from this month, so not shown here. The totals include them. Check the dates in Activity.`)),
+    section('Your usual day', h('div', { class: 'tiles' },
+      tile('Daily average', whole(p.average), 'day to day'),
+      tile('Highest day', p.top ? whole(p.top.spent) : 'None yet', p.top ? C.fmtDate(p.top.date, { weekday: 'short', day: 'numeric', month: 'short' }) : '', p.top && (() => { ui.day = p.top.date; redraw(); document.querySelector('.day-card').scrollIntoView({ block: 'center' }); })),
+      tile('Costliest weekday', most > 1 ? weekdayName(dearest) : 'None yet', most > 1 ? `${whole(most)} on average` : ''),
+      tile('No-spend days', String(quiet), `of ${plural(past.length, 'day')}`)),
+    most > 1 && h('div', { class: 'card' }, h('p', { class: 'soft' }, 'Average per weekday'), h('ul', { class: 'cols week' }, week.map((v, i) => h('li', { class: `col ${i === dearest ? 'top' : ''}` },
+      h('span', { class: 'col-plot', 'aria-hidden': 'true' }, h('span', null, h('i', { class: 'col-one', vars: { v: (v || 0) / most } }))), h('span', { class: 'col-val' }, v == null ? '–' : C.fmtShort(v)), h('span', { class: 'col-name', 'aria-label': weekdayName(i) }, weekdayName(i, 'short'))))))),
+  ];
+}
+
+function categoriesView(m, prev, today) {
+  const s = C.summary(m, today), biggest = C.topActivities(m), sources = C.topActivities(m, 8, (key) => key === 'income');
   const rows = C.compare(m, prev), day = rows.filter((r) => C.isDayKey(r.key)), fixed = rows.filter((r) => !C.isDayKey(r.key));
   const scale = Math.max(1, ...day.flatMap((r) => [r.now, r.before]));
   const compareRow = (r, max) => {
@@ -313,27 +373,41 @@ export function insights() {
     const word = !prev ? '' : diff === 0 ? 'same as before' : `${C.fmtShort(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`;
     return h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, r.label), h('small', null, word), h('span', { class: 'num' }, C.fmtRs(r.now))), max && meter(catClass(r.key), r.now, max, prev && r.before));
   };
-  const cyc = C.cycle(m, today), picked = ui.day && m.entries.filter((e) => e.date === ui.day && C.isDayKey(e.key));
-  const heat = section('Day by day', heatmap(cyc, today, ui.day, (d) => { ui.day = ui.day === d ? null : d; redraw(); }),
-    ui.day ? h('div', { class: 'list' }, h('p', { class: 'soft' }, `${C.dayTitle(ui.day, today)}: ${whole(C.sum(picked))} day to day`), picked.map((e) => entryRow(e, m)))
-      : h('p', { class: 'scale soft' }, 'Less', [1, 2, 3, 4, 5].map((n) => h('i', { class: `heat-${n}` })), 'More'),
-    cyc.outside > 0 && h('p', { class: 'soft' }, `${plural(cyc.outside, 'entry has a date', 'entries have dates')} far from this month, so not shown here. The totals include them. Check the dates in Activity.`));
-  return [head('Insights', monthNav(all, m)), h('div', { class: 'body' },
-    h('div', { class: 'tiles' },
-      tile('Daily average', whole(p.average), before ? `${whole(before)} in ${C.monthName(prev.year, prev.month)}` : 'day to day'),
-      tile('Highest day', p.top ? whole(p.top.spent) : 'None yet', p.top ? C.fmtDate(p.top.date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''),
-      tile('Top category', top ? top.label : 'None yet', top ? `${Math.round(top.share * 100)}% of day to day` : ''),
-      tile('Debts & bills', C.fmtRs(s.debts), s.out ? `${Math.round((s.debts / s.out) * 100)}% of all money out` : '')),
-    heat,
-    section('Spending by month', h('p', { class: 'soft key-line' }, h('span', { class: 'c-day' }, h('i'), 'Day to day'), h('span', { class: 'c-committed' }, h('i'), 'Debts, bills and savings')),
-      monthColumns(recent, m.id, setMonth)),
-    section(prev ? `Compared with ${C.monthName(prev.year, prev.month)}` : 'By category',
-      prev && h('p', { class: 'soft' }, `The upright mark is ${C.monthName(prev.year, prev.month)}${s.daysLeft ? `, all of it. ${C.monthName(m.year, m.month)} has ${plural(s.daysLeft, 'day')} to go.` : '.'}`),
-      day.length ? day.map((r) => compareRow(r, scale)) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
-      fixed.length > 0 && h('div', { class: 'cmp-fixed' }, fixed.map((r) => compareRow(r)))),
-    section('Biggest day-to-day activities', biggest.length ? h('ol', { class: 'big' }, biggest.map((a) => h('li', { class: catClass(a.key) },
+  return [
+    section('Where it came from', sources.length ? list(sources.map((a) => h('div', { class: 'row' }, activityMark(a.label, 'income'),
+      h('span', { class: 'grow' }, h('span', { class: 'clip' }, a.label), h('small', null, `${Math.round((a.amount / s.income) * 100)}% of money in${a.count > 1 ? `, ${a.count} times` : ''}`)), amountIn(a.amount))))
+      : h('p', { class: 'empty' }, 'No income in this month yet.')),
+    section(prev ? `Compared with ${C.monthName(prev.year, prev.month)}` : 'Spending by category',
+      prev && h('p', { class: 'soft' }, `The upright mark is ${C.monthName(prev.year, prev.month)}${!s.daysLeft ? '.' : `, all of it. ${C.monthName(m.year, m.month)} has ${C.monthStart(m) > today ? 'not begun yet' : `${plural(s.daysLeft, 'day')} to go`}.`}`),
+      h('div', { class: 'card' }, day.length ? day.map((r) => compareRow(r, scale)) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
+        fixed.length > 0 && h('div', { class: 'cmp-fixed' }, fixed.map((r) => compareRow(r))))),
+    section('Biggest day-to-day activities', h('div', { class: 'card' }, biggest.length ? h('ol', { class: 'big' }, biggest.map((a) => h('li', { class: catClass(a.key) },
       h('span', { class: 'clip named-icon' }, icon(activityIcon(a.label, a.key)), h('span', { class: 'clip' }, a.label)), h('small', null, a.count > 1 ? `${a.count} times` : 'once'), h('span', { class: 'num' }, C.fmtRs(a.amount)), meter(catClass(a.key), a.amount, biggest[0].amount))))
-      : h('p', { class: 'empty' }, 'Nothing logged yet.')))];
+      : h('p', { class: 'empty' }, 'Nothing logged yet.'))),
+  ];
+}
+
+function monthsView(all, m, today) {
+  const from = Math.max(0, Math.min(all.indexOf(m) - 2, all.length - 6)), flow = (x) => { const y = C.summary(x, today); return { id: x.id, year: x.year, month: x.month, income: y.income, out: y.out, left: y.left, day: y.day, committed: C.round2(y.out - y.day) }; };
+  const recent = all.slice(from, from + 6).map(flow), done = recent.filter((x) => x.income > 0 && C.monthEnd(x) < today);
+  const kept = done.length ? C.round2(done.reduce((t, x) => t + x.left, 0) / done.length) : 0;
+  return [
+    section('In and out', h('div', { class: 'card' }, h('p', { class: 'key-line' }, h('span', { class: 'c-in' }, h('i'), 'Money in'), h('span', { class: 'c-day' }, h('i'), 'Day to day'), h('span', { class: 'c-committed' }, h('i'), 'Debts, bills, savings')),
+      monthColumns(recent, m.id, setMonth))),
+    section('What was left', done.length > 1 && h('p', { class: 'soft' }, kept < 0 ? `On average you spend ${whole(-kept)} more than comes in.` : `On average ${whole(kept)} is left at the end of a month.`),
+      list(recent.filter((x) => C.monthStart(x) <= today || x.out > 0).reverse().map((x) => h('button', { class: 'row', 'aria-current': x.id === m.id && 'true', onclick: () => setMonth(x.id) },
+        h('span', { class: 'grow' }, C.monthLabel(x), h('small', null, `${whole(x.income)} in, ${whole(x.out)} out`)), h('span', { class: `num ${x.left < 0 ? 'over' : 'in'}` }, `${x.left > 0 ? '+' : ''}${whole(x.left)}`))))),
+  ];
+}
+
+export function insights() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const today = C.todayStr(), prev = all[all.indexOf(m) - 1];
+  const views = { days: () => daysView(m, today), categories: () => categoriesView(m, prev, today), months: () => monthsView(all, m, today) };
+  return [head('Insights', monthNav(all, m)), h('div', { class: 'body' }, flowCard(m, prev, today),
+    seg('Show', [['days', 'Days'], ['categories', 'Categories'], ['months', 'Months']], ui.insight, (v) => { ui.insight = v; redraw(); }),
+    views[ui.insight]())];
 }
 
 /* ---------- plan ---------- */
@@ -385,12 +459,12 @@ function tick(m, p) {
 /** A bill with its tick, its due day while it is not paid, and the way into its sheet. */
 function billRow(m, p, today, extra = '') {
   const day = !p.paid && dayOf(p.label), date = day && C.dueDate(m, day), days = date && C.daysBetween(today, date);
-  const due = day && C.dueText(date, today), part = !p.paid && p.remaining !== p.amount && `${C.fmtRs(p.remaining)} left of it`;
+  const due = day && C.dueText(date, today), part = !p.paid && p.remaining !== p.amount && `Left of ${C.fmtRs(p.amount)}`;
   return h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
     h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => tick(m, p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
     h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}${due ? `, ${due}` : ''}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m)),
       h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), !p.paid && planLook(p).once && h('small', null, 'This month only')),
-      h('span', { class: 'num' }, C.fmtRs(p.amount)), icon('next')));
+      h('span', { class: 'num' }, C.fmtRs(p.paid ? p.amount : p.remaining))));
 }
 
 /** One hint at a time: first how to set a due day, then how to be notified. */
@@ -413,9 +487,11 @@ async function startReminders(e) {
 /** What is remembered about a plan item: a budget's belongs to its category, a bill's to its name. */
 const planLook = (p) => (p.tracks ? S.looks()[`c:${p.tracks}`] : lookOf(p.label)) || {};
 
-const budgetRow = (p, label, onclick) => h('button', { class: 'budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
-  h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
-    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent${planLook(p).once ? ', this month only' : ''}`)));
+const budgetRow = (p, label, onclick) => h('button', { class: 'row budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
+  h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`)),
+    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)}${planLook(p).once ? ', this month only' : ''}`)));
+/** A budget can have its own name in the sheet, so it also says which category it is about. */
+const catLabel = (key) => S.months().at(-1).categories.find((c) => c.key === key)?.label || key;
 const billKey = (m) => (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
 
 /** Asks, then deletes a bill or budget. `after` runs once it is gone. */
@@ -446,12 +522,15 @@ function planSheet(m, kind, item) {
   openSheet(item ? `Change ${item.label}` : budget ? 'Add a budget' : 'Add a bill', (close) => {
     const text = (label, value, props) => {
       const input = h('input', { type: 'text', autocomplete: 'off', enterkeyhint: 'done', value, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); }, ...props });
-      return { input, field: h('label', { class: 'field named' }, h('span', null, label), input) };
+      return { input, field: h('label', { class: 'form-row' }, h('span', null, label), input) };
     };
-    const money = { inputmode: 'decimal', placeholder: '0' };
-    const name = text('Name', item?.label ?? labelOf(key) ?? '', { maxlength: 80, placeholder: budget ? 'Name of the budget' : 'Name of the bill' });
-    const amount = text(budget ? 'Limit for the month' : 'Amount', item ? String(item.amount) : '', money);
-    const left = item && !budget && text('Still to pay', String(item.remaining), money);
+    // Shown like everywhere else, and as bare digits while it is being typed.
+    const money = { inputmode: 'decimal', placeholder: 'Rs 0',
+      onfocus: (e) => { const n = C.parseAmount(e.target.value); if (n >= 0) e.target.value = String(n); },
+      onblur: (e) => { const n = C.parseAmount(e.target.value); if (n >= 0) e.target.value = C.fmtRs(n); } };
+    const { input: nameInput } = text('Name', item?.label ?? labelOf(key) ?? '', { maxlength: 80, 'aria-label': 'Name', placeholder: budget ? 'Name of the budget' : 'Name of the bill' });
+    const amount = text(budget ? 'Limit for the month' : 'Amount', item ? C.fmtRs(item.amount) : '', money);
+    const left = item && !budget && text('Still to pay', C.fmtRs(item.remaining), money);
     const error = h('p', { class: 'hint', role: 'status' });
     // The due day and the transfer choice belong to the bill's name, so next month's bill has them too.
     const before = item ? planLook(item) : {}, plan = { once: before.once === true, day: before.day, time: before.time, early: before.early, transfer: before.transfer === true };
@@ -460,13 +539,14 @@ function planSheet(m, kind, item) {
     const due = h('button', { class: 'row', 'aria-expanded': 'false', onclick: () => { days.hidden = !days.hidden; due.setAttribute('aria-expanded', String(!days.hidden)); } }, icon('bell'), dueText, icon('down'));
     const clock = h('input', { type: 'time', value: whenOf(plan).time, onchange: (e) => { plan.time = e.target.value || undefined; e.target.value = whenOf(plan).time; drawWhen(); } });
     const early = h('div'), next = h('p', { class: 'soft', role: 'status' });
-    const when = h('div', { class: 'when' }, h('label', { class: 'switch-row' }, icon('clock'), h('span', { class: 'grow' }, 'Remind me at'), clock), early, next);
+    const when = h('div', { class: 'when' }, h('label', { class: 'switch-row' }, icon('clock'), h('span', { class: 'grow' }, 'Remind me at'), clock), early, next,
+      !S.state.remind && !S.isDemo() && canNotify() && h('button', { class: 'text-btn', onclick: async (e) => { const b = e.currentTarget; await startReminders(e); if (S.state.remind) b.remove(); } }, 'Turn on notifications'));
     const drawWhen = () => {
       when.hidden = !plan.day;
       if (!plan.day) return;
-      early.replaceChildren(seg('First reminder', [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']], whenOf(plan).early, (n) => { plan.early = n; drawWhen(); }));
+      early.replaceChildren(seg('First reminder', [[0, 'Same day'], [1, '1 day before'], [3, '3 days before']], whenOf(plan).early, (n) => { plan.early = n; drawWhen(); }));
       const at = C.nextReminder(m, { day: plan.day, ...whenOf(plan) }, `${C.todayStr()}T${new Date().toTimeString().slice(0, 5)}`);
-      next.textContent = `Next: ${reminderAt(at)}. After the due day, once a day for three days until you tick it.${S.state.remind || S.isDemo() ? '' : ' Turn reminders on in Settings to get it as a notification.'}`;
+      next.textContent = `Next: ${reminderAt(at)}, then once a day until you tick it, for three days at most.`;
     };
     const drawDue = () => {
       dueText.replaceChildren('Due day', h('small', null, plan.day ? `The ${C.ordinal(plan.day)} of ${plan.once ? C.monthName(m.year, m.month) : 'every month'}` : 'Not set, so there is no reminder'));
@@ -478,14 +558,14 @@ function planSheet(m, kind, item) {
     const transfer = h('label', { class: 'switch-row' }, icon('swap'), h('span', { class: 'grow' }, 'Paid by bank transfer', feeText),
       h('input', { type: 'checkbox', checked: plan.transfer, onchange: (e) => { plan.transfer = e.target.checked; drawDue(); } }));
     const repeatText = h('small');
-    const drawRepeat = () => { repeatText.textContent = plan.once ? `Only ${C.monthName(m.year, m.month)}.${budget ? '' : ' If you have not paid it, what is left goes to the next month.'}` : 'Copied each time you start a new month'; };
+    const drawRepeat = () => { repeatText.textContent = plan.once ? `Only ${C.monthName(m.year, m.month)}.${budget ? '' : ' If you have not paid it, what is left goes to the next month.'}` : 'Copied to every new month'; };
     const repeat = h('label', { class: 'switch-row' }, icon('repeat'), h('span', { class: 'grow' }, 'Repeats every month', repeatText),
       h('input', { type: 'checkbox', checked: !plan.once, onchange: (e) => { plan.once = !e.target.checked; drawRepeat(); if (!budget) drawDue(); } }));
     drawRepeat();
     if (!budget) { amount.input.addEventListener('input', drawDue); drawDue(); }
     const chips = h('div', { class: 'chips wrap', role: 'group', 'aria-label': 'Category' });
     const drawChips = () => chips.replaceChildren(...free.map((c) => h('button', { class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === key), onclick: () => {
-      if (name.input.value === labelOf(key)) name.input.value = c.label;
+      if (nameInput.value === labelOf(key)) nameInput.value = c.label;
       key = c.key;
       drawChips(); drawLook();
     } }, icon(catIcon(c.key)), c.label)));
@@ -493,7 +573,7 @@ function planSheet(m, kind, item) {
 
     // A budget's look is its category's, so it shows wherever that category does. A bill has an icon only.
     const chosen = {}, target = () => (budget ? item?.tracks || key : billKey(m));
-    const now = () => ({ icon: chosen.icon || (budget ? catIcon(target()) : activityIcon(name.input.value, target())), color: chosen.color || colorOf(target()) });
+    const now = () => ({ icon: chosen.icon || (budget ? catIcon(target()) : activityIcon(nameInput.value, target())), color: chosen.color || colorOf(target()) });
     const face = h('button', { 'aria-label': 'Choose an icon', onclick: () => pickIcon(now().icon, now().color, (x) => { chosen.icon = x; drawLook(); }) });
     const swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Colour' }), shared = h('p', { class: 'soft' });
     const drawLook = () => {
@@ -505,7 +585,7 @@ function planSheet(m, kind, item) {
       const twin = m.categories.find((c) => c.key !== target() && c.key !== 'income' && colorOf(c.key) === color);
       shared.textContent = twin ? `${twin.label} has this colour too.` : 'Everything in this category uses this colour.';
     };
-    name.input.addEventListener('input', drawLook);
+    nameInput.addEventListener('input', drawLook);
     drawLook();
     const keepLook = (label) => {
       const once = plan.once || undefined;
@@ -527,7 +607,7 @@ function planSheet(m, kind, item) {
       button.textContent = word;
     };
     const save = h('button', { class: 'btn', onclick: () => {
-      const label = name.input.value.trim().replace(/\s+/g, ' '), total = C.parseAmount(amount.input.value);
+      const label = nameInput.value.trim().replace(/\s+/g, ' '), total = C.parseAmount(amount.input.value);
       if (!label) { error.textContent = 'Give it a name.'; return; }
       if (!(total > 0 && total <= 1e9)) { error.textContent = 'Type an amount above zero.'; return; }
       const payload = { label, amount: total };
@@ -535,7 +615,7 @@ function planSheet(m, kind, item) {
       if (left) {
         // Untouched, it follows the new amount: the sheet keeps what was already paid.
         const rest = C.parseAmount(left.input.value);
-        if (left.input.value !== String(item.remaining)) {
+        if (rest !== item.remaining) {
           if (!(rest >= 0 && rest <= total)) { error.textContent = `Still to pay must be between 0 and ${C.fmtRs(total)}.`; return; }
           payload.remaining = rest;
         }
@@ -543,9 +623,13 @@ function planSheet(m, kind, item) {
       if (item && label === item.label && total === item.amount && payload.remaining == null) { close(); keepLook(label); return; }
       send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => { keepLook(label); toast(item ? `Saved ${label}` : `Added ${label}`); });
     } }, item ? 'Save' : 'Add');
-    const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
+    const remove = item && h('button', { class: 'more danger', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
     const buttons = [save, remove].filter(Boolean);
-    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, repeat, !budget && [due, days, when, transfer], error, save, remove);
+    return [h('div', { class: 'sheet-body' }, budget && !item && chips,
+      list(h('div', { class: 'form-row name' }, face, nameInput), amount.field, left && left.field),
+      budget && list(h('div', { class: 'form-row colour' }, h('span', null, 'Colour'), swatches, shared)),
+      list(repeat, !budget && [due, days, when, transfer]), remove && list(remove)),
+    h('div', { class: 'sheet-foot' }, error, save)];
   });
 }
 
@@ -555,16 +639,17 @@ export function plan() {
   const tracked = m.plan.filter((r) => r.tracks), fixed = m.plan.filter((r) => !r.tracks);
   const s = C.summary(m, C.todayStr());
   const canBudget = m.categories.some((c) => c.key !== 'income' && !tracked.some((p) => p.tracks === c.key));
-  const add = (label, kind) => h('button', { class: 'row add', onclick: () => planSheet(m, kind) }, h('span', { class: 'mark plain' }, icon('plus')), label);
+  const add = (label, kind) => h('button', { class: 'btn quiet with-icon', onclick: () => planSheet(m, kind) }, icon('plus'), label);
+  const billed = C.sum(fixed);
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
-    section('To pay',
-      h('p', { class: 'soft' }, s.toPay ? `${C.fmtRs(s.toPay)} still to pay, ${plural(s.unpaid.length, 'item')}` : fixed.length ? 'Everything is paid.' : 'No bills planned for this month.'),
-      reminderTip(m),
-      h('div', { class: 'list' }, fixed.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p))),
-        add('Add a bill', 'bill'))),
+    h('div', { class: 'card lift summary' }, h('p', { class: 'hero-line' }, h('strong', null, C.fmtRs(s.toPay)), s.toPay ? `${plural(s.unpaid.length, 'bill')} to pay` : fixed.length ? 'Everything is paid' : 'No bills planned'),
+      billed > 0 && [meter('c-day', billed - s.toPay, billed), h('p', { class: 'soft' }, `${C.fmtRs(C.round2(billed - s.toPay))} of ${C.fmtRs(billed)} is paid`)]),
+    section('Bills', reminderTip(m),
+      fixed.length > 0 && list(fixed.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p)))),
+      add('Add a bill', 'bill')),
     section('Budgets',
       !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
-      tracked.map((p) => swipeRow(budgetRow(p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p))),
+      tracked.length > 0 && list(tracked.map((p) => swipeRow(budgetRow(p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p)))),
       canBudget && add('Add a budget', 'budget')))];
 }
 
@@ -583,12 +668,12 @@ function failedRow(op) {
   const discard = () => h('button', { class: 'btn small quiet', onclick: () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard') }, 'Discard');
   const all = S.months(), { noTab, savedIn } = op.action === 'add' ? stuckAdd(all, op) : { noTab: !all.some((m) => m.id === op.monthId) };
   if (op.action === 'add' && savedIn && op.failed.code !== 'SERVER') {
-    return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, `The same entry is already in ${C.monthLabel(savedIn)}, so you can discard this one.`), h('div', { class: 'pair' }, discard()));
+    return h('div', { class: 'card failed' }, h('p', null, describe(op)), h('small', null, `The same entry is already in ${C.monthLabel(savedIn)}, so you can discard this one.`), h('div', { class: 'pair' }, discard()));
   }
   if (noTab && all.length) {
     const to = C.launchMonth(all, C.todayStr()), { date, activity: name, key, amount } = op;
     const move = op.action === 'add' && to.categories.some((c) => c.key === key);
-    return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, 'The month tab it was for is no longer in your sheet.'), h('div', { class: 'pair' }, discard(),
+    return h('div', { class: 'card failed' }, h('p', null, describe(op)), h('small', null, 'The month tab it was for is no longer in your sheet.'), h('div', { class: 'pair' }, discard(),
       move && h('button', { class: 'btn small', onclick: () => { S.discardOp(op); S.write({ action: 'add', monthId: to.id, date, activity: name, key, amount }); toast(`Adding it to ${C.monthLabel(to)}`); } }, `Add to ${C.monthName(to.year, to.month)}`)));
   }
   const live = op.snap && liveTarget(S.state, op);
@@ -596,7 +681,7 @@ function failedRow(op) {
   const reason = op.failed.code !== 'CONFLICT' ? op.failed.message
     : gone ? 'This entry is no longer in the sheet.' : live ? `The sheet changed. It now says ${C.nameOf(live)}, ${C.fmtRs(live.amount)}, ${C.fmtDate(live.date)}.` : 'The sheet changed since you saw it.';
   const editable = op.action === 'add' && REJECTED.includes(op.failed.code);
-  return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, reason),
+  return h('div', { class: 'card failed' }, h('p', null, describe(op)), h('small', null, reason),
     h('div', { class: 'pair' },
       discard(),
       editable && h('button', { class: 'btn small quiet', onclick: () => openEntry({ id: op.tmp, date: op.date, activity: op.activity, key: op.key, amount: op.amount, rejected: true }, op.monthId) }, 'Edit'),
@@ -647,25 +732,25 @@ function settingsBody() {
     b.disabled = false;
   };
   return [
-    S.isDemo() ? section('Connect your sheet', connectForm()) : section('Your sheet',
+    S.isDemo() ? section('Connect your sheet', card(connectForm())) : section('Your sheet', card(
       h('p', null, status), waiting.length > 0 && h('p', null, `${plural(waiting.length, 'change')} waiting to reach the sheet. ${waiting.length === 1 ? 'It is' : 'They are'} saved on this phone.`),
-      state.needsAuth ? connectForm() : h('button', { class: 'btn quiet', disabled: state.net === 'busy', onclick: () => S.sync() }, 'Sync now')),
+      state.needsAuth ? connectForm() : h('button', { class: 'btn quiet', disabled: state.net === 'busy', onclick: () => S.sync() }, 'Sync now'))),
     failed.length > 0 && section('Not in the sheet', failed.map(failedRow)),
     !S.isDemo() && reminderSettings(),
-    section('Appearance',
+    section('Appearance', card(
       seg('Theme', [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], state.prefs.theme, (theme) => S.setPrefs({ theme })),
-      h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name)))),
+      h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name))))),
     broken.length > 0 && section('Totals that miss rows', h('p', { class: 'soft' }, 'The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
-      h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small', onclick: fix(m) }, 'Fix'))))),
+      h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small quiet', onclick: fix(m) }, 'Fix'))))),
     !S.isDemo() && S.state.bank.key && bankSetup(),
-    section('Faster logging', h('p', { class: 'soft' }, 'This address opens straight on the add sheet. Use it in an iPhone shortcut and give the shortcut to Back Tap. iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.'), h('p', { class: 'address' }, new URL('#add', location.href.split('#')[0]).href)),
-    !S.isDemo() && h('button', { class: 'text-btn danger', onclick: () => openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
+    section('Faster logging', card(h('p', { class: 'soft' }, 'This address opens straight on the add sheet. Use it in an iPhone shortcut and give the shortcut to Back Tap. iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.'), h('p', { class: 'address' }, new URL('#add', location.href.split('#')[0]).href))),
+    !S.isDemo() && section('This phone', list(h('button', { class: 'more danger', onclick: () => openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
       h('p', null, state.queue.length ? `${plural(state.queue.length, 'change')} not yet in the sheet will be lost. Everything already in the sheet stays there.` : 'Your sheet is not changed. The copy on this phone is removed.'),
-      h('button', { class: 'btn danger', onclick: () => { close(); S.disconnect(); ui.monthId = null; go('home'); } }, 'Disconnect'))) }, 'Disconnect this phone'),
+      h('div', { class: 'pair' }, h('button', { class: 'btn quiet', onclick: close }, 'Cancel'), h('button', { class: 'btn danger', onclick: () => { close(); S.disconnect(); ui.monthId = null; go('home'); } }, 'Disconnect'))), { className: 'ask' }) }, 'Disconnect this phone'))),
   ];
 }
 
 export function settings() {
-  return [h('header', { class: 'slab' }, h('div', { class: 'slab-top' }, h('button', { class: 'icon-btn', 'aria-label': 'Back to Home', onclick: () => go('home') }, icon('back')), h('div', { class: 'title' }, h('h1', null, 'Settings'), demoTag()))),
+  return [h('header', { class: 'slab plain' }, h('div', { class: 'slab-top' }, h('button', { class: 'icon-btn', 'aria-label': 'Back to Home', onclick: () => go('home') }, icon('back')), h('div', { class: 'title' }, h('h1', null, 'Settings'), demoTag()))),
     h('div', { class: 'body' }, settingsBody())];
 }

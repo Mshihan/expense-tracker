@@ -121,19 +121,23 @@ const MAX_GAP = 14;
 
 /**
  * The tab's real pay cycle: the calendar month, plus the days that run into it from the month before or on after it.
- * A finished cycle ends at its last entry. Dates further off are mistakes: counted in `outside`, not drawn.
+ * A month opened before it begins starts today, or at its first entry. A finished cycle ends at its last entry. Dates further off are mistakes: counted in `outside`, not drawn.
  */
 export function cycle(month, today) {
   const first = monthStart(month), last = monthEnd(month);
   const dates = month.entries.map((e) => e.date).sort();
   let start = first, end = today <= last || !dates.length ? last : first;
   for (const d of [...dates].reverse()) if (d < start && daysBetween(d, start) <= MAX_GAP) start = d;
+  if (today < start && daysBetween(today, start) <= MAX_GAP) start = today;
   for (const d of dates) if (d > end && daysBetween(end > last ? end : last, d) <= MAX_GAP) end = d;
   const near = (e) => e.date >= start && e.date <= end;
-  const spent = {};
-  for (const e of month.entries) if (isDayKey(e.key)) spent[e.date] = round2((spent[e.date] || 0) + e.amount);
+  const spent = {}, income = {};
+  for (const e of month.entries) {
+    const into = isDayKey(e.key) ? spent : e.key === 'income' ? income : null;
+    if (into) into[e.date] = round2((into[e.date] || 0) + e.amount);
+  }
   const days = [];
-  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, spent: spent[d] || 0, future: d > today });
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, spent: spent[d] || 0, income: income[d] || 0, future: d > today });
   return { start, end, days, outside: month.entries.filter((e) => !near(e)).length, near };
 }
 
@@ -175,15 +179,15 @@ export function groupByDay(entries) {
     map.get(e.date).unshift(e);
   }
   return [...map].sort((a, b) => (a[0] < b[0] ? 1 : -1))
-    .map(([date, list]) => ({ date, entries: list, spent: sum(list.filter((e) => e.key !== 'income')) }));
+    .map(([date, list]) => ({ date, entries: list, spent: sum(list.filter((e) => e.key !== 'income')), income: sum(list.filter((e) => e.key === 'income')) }));
 }
 
 export const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
-export function topActivities(month, n = 8) {
+export function topActivities(month, n = 8, wanted = isDayKey) {
   const map = new Map();
   for (const e of month.entries) {
-    if (!isDayKey(e.key)) continue;
+    if (!wanted(e.key)) continue;
     const k = norm(e.activity);
     const row = map.get(k) || { label: nameOf(e), key: e.key, count: 0, amount: 0 };
     row.count++;
@@ -202,6 +206,29 @@ export function pace(month, today) {
   const total = days.reduce((t, d) => t + d.spent, 0) + sum(month.entries.filter((e) => isDayKey(e.key) && !cyc.near(e)));
   const top = days.reduce((a, d) => (d.spent > (a?.spent || 0) ? d : a), null);
   return { average: days.length ? round2(total / days.length) : 0, top };
+}
+
+/** Everything about one day of a month: what went out and came in, and how the day-to-day part compares with the other days. */
+export function dayInsight(month, date, today) {
+  const past = cycle(month, today).days.filter((d) => !d.future), entries = month.entries.filter((e) => e.date === date);
+  const { average, top } = pace(month, today), spent = past.find((d) => d.date === date)?.spent || 0;
+  const alike = past.filter((d) => weekday(d.date) === weekday(date));
+  const { rows, total: out } = breakdown({ categories: month.categories, entries }, 'all');
+  return {
+    date, entries, spent, out, rows, average, highest: top?.spent || 0, income: sum(entries.filter((e) => e.key === 'income')),
+    rank: spent > 0 ? 1 + past.filter((d) => d.spent > spent).length : null, // 1 = the most expensive day
+    quiet: past.filter((d) => !d.spent).length,
+    sameWeekday: alike.length ? round2(sum(alike.map((d) => ({ amount: d.spent }))) / alike.length) : 0,
+  };
+}
+
+/** Average day-to-day spending per weekday, Monday first; null for a weekday that has not been yet. */
+export function byWeekday(month, today) {
+  const past = cycle(month, today).days.filter((d) => !d.future);
+  return Array.from({ length: 7 }, (_, i) => {
+    const days = past.filter((d) => weekday(d.date) === i);
+    return days.length ? round2(sum(days.map((d) => ({ amount: d.spent }))) / days.length) : null;
+  });
 }
 
 export function compare(month, previous) {

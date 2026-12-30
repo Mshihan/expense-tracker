@@ -1,7 +1,7 @@
 // Small DOM helpers. Strings only ever become text nodes, so nothing from the sheet can turn into markup.
 import { PATHS } from './icons.js';
 
-const SVG = new Set(['svg', 'path', 'circle', 'g']);
+const SVG = new Set(['svg', 'path', 'circle', 'ellipse', 'g', 'defs', 'linearGradient', 'stop']);
 
 export function h(tag, props, ...children) {
   const el = SVG.has(tag) ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
@@ -26,6 +26,7 @@ const ICONS = {
   repeat: 'M17 4l3 3-3 3M20 7H8a4 4 0 0 0-4 4v1M7 20l-3-3 3-3M4 17h12a4 4 0 0 0 4-4v-1',
   clock: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 7.5V12l3 2',
   bell: 'M6.5 17v-6a5.5 5.5 0 0 1 11 0v6l1.5 1.5H5zM10.5 21h3',
+  search: 'M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12M15 15l4.5 4.5',
   settings: 'M4 8h9M19 8h1M4 16h1M11 16h9M16 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5M8 13.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5',
   back: 'M14.5 6 8.5 12l6 6',
   next: 'M9.5 6l6 6-6 6',
@@ -73,6 +74,8 @@ export function openSheet(title, build, { className = '', onClose } = {}) {
     // Opening focus goes to the title, so no button shows a focus ring and VoiceOver reads what opened.
     h('h2', { tabindex: -1, autofocus: true }, title));
   dialog.append(head, ...[build(close)].flat());
+  // What scrolls slides under the title, so the title gets an edge.
+  dialog.addEventListener('scroll', (e) => { if (e.target.matches('.sheet-body, .entry-body')) head.classList.toggle('scrolled', e.target.scrollTop > 2); }, true);
   // A second tap while the sheet slides away must not save or delete twice.
   dialog.addEventListener('click', (e) => { if (closing) { e.stopPropagation(); e.preventDefault(); } }, true);
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
