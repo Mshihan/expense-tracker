@@ -375,11 +375,11 @@ function daysView(m, today) {
 function categoriesView(m, prev, today) {
   const s = C.summary(m, today), biggest = C.topActivities(m), sources = C.topActivities(m, 8, (key) => key === 'income');
   const rows = C.compare(m, prev), day = rows.filter((r) => C.isDayKey(r.key)), fixed = rows.filter((r) => !C.isDayKey(r.key));
-  const scale = Math.max(1, ...day.flatMap((r) => [r.now, r.before]));
+  const scaleOf = (rs) => Math.max(1, ...rs.flatMap((r) => [r.now, r.before]));
   const compareRow = (r, max) => {
     const diff = C.round2(r.now - r.before);
     const word = !prev ? '' : diff === 0 ? 'same as before' : `${C.fmtShort(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`;
-    return h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, r.label), h('small', null, word), h('span', { class: 'num' }, C.fmtRs(r.now))), max && meter(catClass(r.key), r.now, max, prev && r.before));
+    return h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, r.label), h('small', null, word), h('span', { class: 'num' }, C.fmtRs(r.now))), meter(catClass(r.key), r.now, max, prev && r.before));
   };
   return [
     section('Where it came from', sources.length ? list(sources.map((a) => h('div', { class: 'row' }, activityMark(a.label, 'income'),
@@ -387,8 +387,8 @@ function categoriesView(m, prev, today) {
       : h('p', { class: 'empty' }, 'No income in this month yet.')),
     section(prev ? `Compared with ${C.monthName(prev.year, prev.month)}` : 'Spending by category',
       prev && h('p', { class: 'soft' }, `The upright mark is ${C.monthName(prev.year, prev.month)}${!s.daysLeft ? '.' : `, all of it. ${C.monthName(m.year, m.month)} has ${C.monthStart(m) > today ? 'not begun yet' : `${plural(s.daysLeft, 'day')} to go`}.`}`),
-      h('div', { class: 'card' }, day.length ? day.map((r) => compareRow(r, scale)) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
-        fixed.length > 0 && h('div', { class: 'cmp-fixed' }, fixed.map((r) => compareRow(r))))),
+      h('div', { class: 'card' }, day.length ? day.map((r) => compareRow(r, scaleOf(day))) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
+        fixed.length > 0 && h('div', { class: 'cmp-fixed' }, day.length > 0 && h('small', { class: 'soft' }, 'Drawn on a separate scale'), fixed.map((r) => compareRow(r, scaleOf(fixed)))))),
     section('Biggest day-to-day activities', h('div', { class: 'card' }, biggest.length ? h('ol', { class: 'big' }, biggest.map((a) => h('li', { class: catClass(a.key) },
       h('span', { class: 'clip named-icon' }, icon(activityIcon(a.label, a.key)), h('span', { class: 'clip' }, a.label)), h('small', null, a.count > 1 ? `${a.count} times` : 'once'), h('span', { class: 'num' }, C.fmtRs(a.amount)), meter(catClass(a.key), a.amount, biggest[0].amount))))
       : h('p', { class: 'empty' }, 'Nothing logged yet.'))),

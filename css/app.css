@@ -234,7 +234,8 @@ section > h2 + p { margin-top: -8px; }
 .cmp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0; font: var(--name); }
 .cmp-top { display: flex; align-items: baseline; gap: 8px; }
 .cmp-top small { white-space: nowrap; }
-.cmp-fixed { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.cmp-fixed { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.cmp-fixed > small { font: var(--foot); }
 .over { color: var(--bad); }
 
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
