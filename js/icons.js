@@ -46,7 +46,42 @@ export const PICKS = [
   ['paw', 'Pet', 'pet cat dog vet', 'M12 12c-2.5 0-5 3-5 5.2 0 1.8 1.5 2.3 2.7 2.3.9 0 1.4-.5 2.3-.5s1.4.5 2.3.5c1.2 0 2.7-.5 2.7-2.3 0-2.2-2.5-5.2-5-5.2M5.5 10v1.5M9.5 5.5v2M14.5 5.5v2M18.5 10v1.5'],
   ['star', 'Star', '', 'M12 4l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6-5-2.9-5 2.9 1.2-5.6L4 9.8l5.6-.6z'],
 ];
-export const PATHS = Object.fromEntries(PICKS.map(([name, , , path]) => [name, path]));
+/** Rounds every corner between two straight lines, so all icons are as soft as the rest of the app. Curves stay as drawn. */
+export function soften(path, most = 2.2) {
+  const parts = [];
+  let x = 0, y = 0, sub = null;
+  const line = (nx, ny) => { if (Math.hypot(nx - x, ny - y) > 0.01) sub.segs.push({ line: true, x0: x, y0: y, x: nx, y: ny }); [x, y] = [nx, ny]; };
+  for (const [, cmd, rest] of path.matchAll(/([a-z])([^a-z]*)/gi)) {
+    const nums = (rest.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map(Number), rel = cmd === cmd.toLowerCase(), kind = cmd.toUpperCase();
+    const size = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, A: 7, Z: 0 }[kind];
+    if (kind === 'Z') { line(sub.x, sub.y); sub.shut = true; continue; }
+    for (let i = 0; i < nums.length; i += size) {
+      const n = nums.slice(i, i + size), dx = rel ? x : 0, dy = rel ? y : 0;
+      if (kind === 'M' && i === 0) { [x, y] = [n[0] + dx, n[1] + dy]; parts.push(sub = { x, y, segs: [] }); }
+      else if (kind === 'M' || kind === 'L') line(n[0] + dx, n[1] + dy);
+      else if (kind === 'H') line(n[0] + dx, y);
+      else if (kind === 'V') line(x, n[0] + dy);
+      else { const [ex, ey] = [n[size - 2] + dx, n[size - 1] + dy]; sub.segs.push({ raw: cmd + n.join(' '), x0: x, y0: y, x: ex, y: ey }); [x, y] = [ex, ey]; }
+    }
+  }
+  const long = (s) => Math.hypot(s.x - s.x0, s.y - s.y0), r2 = (v) => Math.round(v * 100) / 100;
+  return parts.map(({ x: sx, y: sy, segs, shut }) => {
+    // The corner at the end of segment k: where the round begins and ends.
+    const corner = (k) => {
+      const a = segs[k], b = segs[k + 1] || (shut ? segs[0] : null);
+      if (!a?.line || !b?.line || a === b) return null;
+      const la = long(a), lb = long(b), r = Math.min(most, la * 0.45, lb * 0.45);
+      return { from: [a.x - (a.x - a.x0) / la * r, a.y - (a.y - a.y0) / la * r], to: [b.x0 + (b.x - b.x0) / lb * r, b.y0 + (b.y - b.y0) / lb * r] };
+    };
+    const first = shut ? corner(segs.length - 1) : null, start = first ? first.to : [sx, sy];
+    return `M${start.map(r2).join(' ')}` + segs.map((s, k) => {
+      if (s.raw) return s.raw;
+      const c = corner(k);
+      return c ? `L${c.from.map(r2).join(' ')}Q${r2(s.x)} ${r2(s.y)} ${c.to.map(r2).join(' ')}` : `L${r2(s.x)} ${r2(s.y)}`;
+    }).join('') + (shut ? 'Z' : '');
+  }).join('');
+}
+export const PATHS = Object.fromEntries(PICKS.map(([name, , , path]) => [name, soften(path)]));
 
 const BY_WORD = new Map(PICKS.flatMap(([name, , words]) => words.split(' ').filter(Boolean).map((w) => [w, name])));
 /** The icon an activity's name suggests, by whole words. */

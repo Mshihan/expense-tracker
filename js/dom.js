@@ -1,5 +1,5 @@
 // Small DOM helpers. Strings only ever become text nodes, so nothing from the sheet can turn into markup.
-import { PATHS } from './icons.js';
+import { PATHS, soften } from './icons.js';
 
 const SVG = new Set(['svg', 'path', 'circle', 'ellipse', 'g', 'defs', 'linearGradient', 'stop']);
 
@@ -33,10 +33,11 @@ const ICONS = {
   down: 'M7 10l5 5 5-5',
   close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
   check: 'M5.5 12.5l4.3 4.3L18.5 8',
-  erase: 'M9 6h11v12H9l-5.5-6zM12 9.8l4.5 4.5M16.5 9.8 12 14.3',
-  trash: 'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5V16M13.5 10.5V16',
+  erase: 'M10.2 6h7.3a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-7.3a3 3 0 0 1-2.2-1l-3.4-3.7a2 2 0 0 1 0-2.6L8 7a3 3 0 0 1 2.2-1zM12.2 10l4 4M16.2 10l-4 4',
+  trash: 'M4.8 7h14.4M9 7v-.6A2.4 2.4 0 0 1 11.4 4h1.2A2.4 2.4 0 0 1 15 6.4V7M6.4 7l.75 10.1A3.2 3.2 0 0 0 10.34 20h3.32a3.2 3.2 0 0 0 3.19-2.9L17.6 7M10.3 11.2v4.6M13.7 11.2v4.6',
   other: 'M12 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14M12 9.5v5M9.5 12h5',
 };
+for (const name in ICONS) ICONS[name] = soften(ICONS[name]);
 export const icon = (name) => h('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, h('path', { d: PATHS[name] || ICONS[name] || ICONS.other }));
 
 /* ---------- focus ---------- */

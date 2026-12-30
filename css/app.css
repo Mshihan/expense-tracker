@@ -59,7 +59,7 @@ small { font: var(--foot); color: var(--soft); }
 .num.soft { font: var(--foot); }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .grow { flex: 1; min-width: 0; }
-.icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.icon { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* ---------- shell ---------- */
 .app { position: fixed; inset: 0; margin: 0 auto; max-width: 430px; background: var(--bg); overflow: hidden; transition: transform .3s cubic-bezier(.2, .8, .2, 1), border-radius .3s; }
@@ -141,7 +141,7 @@ section > h2 + p { margin-top: -8px; }
 .shelf { position: relative; margin-top: -56px; }
 .shelf::before { content: ""; position: absolute; z-index: -1; inset: auto 6px calc(100% - 8px); height: 150px; border-radius: 24px; transform-origin: 50% 100%; transform: perspective(640px) rotateX(70deg); background: linear-gradient(color-mix(in oklab, var(--raise) 58%, var(--deep)), color-mix(in oklab, var(--raise) 90%, var(--deep))); }
 .shelf .facts { box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), var(--z2); }
-.water { position: absolute; z-index: 1; right: -8px; bottom: calc(100% - 8px); width: 150px; height: 137px; touch-action: manipulation; }
+.water { position: absolute; z-index: 1; right: -16px; bottom: calc(100% - 8px); width: 166px; height: 137px; touch-action: manipulation; }
 .hero.has-glass { padding-bottom: 104px; }
 .has-glass .hero-main > .grow, .has-glass .basis { padding-right: 116px; }
 .has-glass .hero-num, .has-glass .hero-line { margin-right: -116px; }
