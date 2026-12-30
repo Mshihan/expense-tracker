@@ -883,16 +883,20 @@ function bankPage(close) {
 }
 function quickPage() {
   const step = (...text) => h('li', null, ...text);
-  return [note('Tap the back of your iPhone twice, type the amount and what it was for, and it is in your sheet. Nothing has to open.'),
+  const month = C.launchMonth(S.months(), C.todayStr());
+  const types = ['Same as last time', ...(month?.categories || []).map((c) => c.label)].join('\n');
+  return [note('Tap the back of your iPhone twice, answer four short questions, and it is in your sheet. Nothing has to open.'),
     section('Set it up once', card(h('ol', { class: 'steps' },
       step('In Shortcuts, tap +. Add the action Ask for Input. Choose Number, and type How much?'),
       step('Add Ask for Input again. Keep Text, and type What for?'),
+      step('Add the action Text and paste the types. Add Split Text, then Choose from List.', h('div', null, copy('Types', types))),
+      step('Add Ask for Input once more. Choose Date, and type When?'),
       step('Add the action Get Contents of URL. Paste the address as the URL.', h('div', null, copy('Address', S.state.conn.u))),
       step('Open its details. Set Method to POST and Request Body to JSON.'),
-      step('Add four Text fields:', fields(['action', 'quickAdd'], ['key', 'paste the key'], ['amount', 'the first answer'], ['text', 'the second answer']), h('div', null, copy('Key', S.state.bank.quick))),
+      step('Add six Text fields:', fields(['action', 'quickAdd'], ['key', 'paste the key'], ['amount', 'the first answer'], ['text', 'the second answer'], ['type', 'Chosen Item'], ['date', 'the When? answer']), h('div', null, copy('Key', S.state.bank.quick))),
       step('Add the action Show Notification, and put Contents of URL in it. It tells you what was saved.'),
       step('In iPhone Settings, open Accessibility, Touch, Back Tap. Choose Double Tap, then your shortcut.')))),
-    note('It goes into the month the app opens on, under the category you last used for that name. A new name goes under Everyday.')];
+    note('It goes into the month the app opens on, or the month of an earlier date. Same as last time picks the type you last used for that name, or Everyday for a new one.')];
 }
 function remindersPage() {
   const { remind } = S.state;
