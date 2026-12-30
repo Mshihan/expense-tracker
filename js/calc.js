@@ -246,7 +246,7 @@ export function pace(month, today) {
 }
 
 /** Whole numbers that add up to exactly 100: the largest remainders are rounded up. */
-export function outOf100(shares) {
+export function percents(shares) {
   const floors = shares.map((s) => Math.floor(s * 100 + 1e-9)), order = shares.map((s, i) => [s * 100 - floors[i], i]).sort((a, b) => b[0] - a[0]);
   let spare = 100 - floors.reduce((a, b) => a + b, 0);
   for (const [, i] of order) if (spare-- > 0) floors[i]++;
@@ -264,7 +264,7 @@ export function report(months, month, today) {
   }).filter((r) => r.amount > 0 || r.usual > 0).sort((a, b) => b.amount - a.amount);
   const parts = rows.filter((r) => r.amount > 0).map(({ key, label, amount }) => ({ key, label, amount }));
   if (s.left > 0) parts.push({ key: 'left', label: 'Money left', amount: s.left });
-  const whole = sum(parts), hundred = whole > 0 ? outOf100(parts.map((p) => p.amount / whole)) : [];
+  const whole = sum(parts), percent = whole > 0 ? percents(parts.map((p) => p.amount / whole)) : [];
   const weeks = [];
   for (let i = 0; i < past.length; i += 7) { const days = past.slice(i, i + 7); weeks.push({ from: days[0].date, to: days.at(-1).date, spent: round2(days.reduce((n, d) => n + d.spent, 0)) }); }
   const { average, top } = pace(month, today);
@@ -272,7 +272,7 @@ export function report(months, month, today) {
     s, rows, weeks, average, top, months: before.length,
     open: s.daysLeft > 1, // still running, so its totals cannot be held against whole months
     usualDay: usualOf((m) => pace(m, today).average), quiet: past.filter((d) => !d.spent).length, days: past.length,
-    parts: parts.map((p, i) => ({ ...p, share: p.amount / whole, of100: hundred[i] })), ofIncome: s.left >= 0 && s.income > 0,
+    parts: parts.map((p, i) => ({ ...p, share: p.amount / whole, percent: percent[i] })), ofIncome: s.left >= 0 && s.income > 0,
     change: rows.filter((r) => isDayKey(r.key) && Math.abs(r.more) >= 1).sort((a, b) => Math.abs(b.more) - Math.abs(a.more))[0],
     biggest: month.entries.filter((e) => e.key !== 'income' && e.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, 5),
     often: topActivities(month, Infinity).filter((a) => a.count >= 5 && a.amount / a.count < average / 2).slice(0, 3), // small next to an average day

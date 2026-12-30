@@ -276,10 +276,10 @@ button.tile { text-align: left; }
 .big-num { white-space: nowrap; }
 .split { display: flex; gap: 2px; height: 12px; border-radius: 4px; overflow: hidden; }
 .split.tall { height: 24px; border-radius: 8px; }
-.hundred { display: grid; }
-.hundred li { display: flex; align-items: center; gap: 12px; min-height: 36px; font: var(--sub); }
-.hundred li + li { border-top: 1px solid var(--line); }
-.hundred i { width: 12px; height: 12px; border-radius: 4px; background: var(--gloss) var(--c); flex: none; }
+.shares { display: grid; }
+.shares li { display: flex; align-items: center; gap: 12px; min-height: 36px; font: var(--sub); }
+.shares li + li { border-top: 1px solid var(--line); }
+.shares i { width: 12px; height: 12px; border-radius: 4px; background: var(--gloss) var(--c); flex: none; }
 .figure { text-align: right; flex: none; }
 .figure > * { display: block; }
 .report > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
