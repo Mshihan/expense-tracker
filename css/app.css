@@ -212,7 +212,7 @@ i { font-style: normal; }
 .field.named { display: block; margin-top: 14px; }
 .field.named > span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
 .chips.wrap { flex-wrap: wrap; }
-.chip[hidden], .days[hidden] { display: none; }
+.chip[hidden], .days[hidden], .when[hidden] { display: none; }
 .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; padding: 10px 0; }
 .days button { min-height: 44px; border-radius: 10px; background: var(--raise); font-weight: 600; font-variant-numeric: tabular-nums; }
 .days [aria-pressed=true] { background: var(--ink); color: var(--bg); }
@@ -262,6 +262,8 @@ em.late { display: inline; color: light-dark(#b3261e, #ffb4ab); }
 .switch-row { display: flex; align-items: center; gap: 12px; min-height: 64px; }
 .switch-row small { display: block; }
 .switch-row input { width: 26px; height: 26px; }
+.switch-row input[type=time] { width: auto; height: 44px; padding: 0 12px; border-radius: 12px; background: var(--raise); color: var(--ink); font-size: 17px; font-weight: 600; }
+.when > p { margin-top: 8px; }
 
 .entry-body { padding: 0 20px 10px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 .amount { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 74px; text-align: center; }

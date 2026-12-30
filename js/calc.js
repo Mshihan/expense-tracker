@@ -243,3 +243,13 @@ export function dueText(date, today) {
 export const dueBills = (months, dayOf, today) => months.flatMap((m) => m.plan.filter((p) => !p.tracks && !p.paid && p.remaining > 0 && dayOf(p.label))
   .map((p) => { const date = dueDate(m, dayOf(p.label)); return { m, p, date, days: daysBetween(today, date) }; })).sort((a, b) => a.days - b.days);
 export const ordinal = (n) => `${n}${(n % 100 > 10 && n % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+
+/** The next time a bill is mentioned, from month `m` on: { date, time }. `now` is 'YYYY-MM-DDTHH:MM'. */
+export function nextReminder(m, { day, time, early }, now) {
+  for (let i = 0; i < 24; i++) {
+    const n = m.month - 1 + i, due = dueDate({ year: m.year + Math.floor(n / 12), month: (n % 12) + 1 }, day);
+    const date = [-early, 0, 1, 2, 3].map((days) => addDays(due, days)).find((d) => `${d}T${time}` > now);
+    if (date) return { date, time };
+  }
+  return null;
+}

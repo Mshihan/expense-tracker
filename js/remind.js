@@ -1,9 +1,11 @@
-// Bill notifications. The sheet's script sends an empty push once a day when a bill is due; sw.js writes the words.
+// Bill notifications. The sheet's script sends an empty push when a bill's time has come; sw.js writes the words.
 import { dueBills, fmtRs, todayStr } from './calc.js';
 import { lookOf } from './look.js';
 import * as S from './store.js';
 
 export const dayOf = (label) => lookOf(label).day;
+/** When a bill is mentioned: at its own time, or the usual one from Settings. */
+export const whenOf = ({ time, early }) => ({ time: time || `${String(S.state.remind?.hour ?? 8).padStart(2, '0')}:00`, early: early ?? 1 });
 /** On iPhone only the installed app can do this. */
 export const canNotify = () => 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
 
@@ -28,7 +30,7 @@ export async function turnOn(hour) {
 export async function setHour(hour, device = S.state.remind.device) {
   noteBills();
   const res = await S.ask('remind', { hour, device });
-  if (res.ok) { S.setRemind({ hour, device }); return ''; }
+  if (res.ok) { S.setRemind({ hour, device, often: true }); return ''; }
   if (res.code === 'SETUP') return `${res.message} Open the script, run “setup” once and press Allow.`;
   return res.message === 'Unknown action.' ? 'Your sheet script is older than this app. Update it first.' : res.message;
 }
@@ -39,11 +41,19 @@ export async function turnOff() {
   return '';
 }
 
-/** Leaves the bills with a due day where sw.js can read them. */
+/** Reminders turned on before bills had their own time ran once a day: starts the frequent check instead. */
+export async function renew() {
+  const { remind } = S.state;
+  if (remind && !remind.often) await setHour(remind.hour);
+}
+
+/** Leaves the bills with a due day where sw.js can read them, and shows on the app's icon how many are due. */
 let noted = '';
 export async function noteBills() {
   const today = todayStr();
-  const list = JSON.stringify(S.isDemo() ? [] : dueBills(S.months(), dayOf, today).filter((b) => b.days >= -7 && b.days < 60).map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date })));
+  const bills = S.isDemo() ? [] : dueBills(S.months(), dayOf, today).filter((b) => b.days >= -7 && b.days < 60);
+  navigator.setAppBadge?.(bills.filter((b) => b.days <= 1).length).catch(() => {}); // refused until notifications are allowed
+  const list = JSON.stringify(bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, ...whenOf(lookOf(b.p.label)) })));
   if (list === noted || !('caches' in window)) return;
   noted = list;
   try { await (await caches.open('bills')).put(new URL('bills.json', document.baseURI).href, new Response(list)); } catch { noted = ''; }

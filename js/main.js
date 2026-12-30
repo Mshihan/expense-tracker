@@ -2,7 +2,7 @@ import { h, icon, markFocus, toast } from './dom.js';
 import * as screens from './screens.js';
 import * as store from './store.js';
 import { openEntry } from './entry.js';
-import { noteBills } from './remind.js';
+import { noteBills, renew } from './remind.js';
 
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['add', 'Add'], ['insights', 'Insights'], ['plan', 'Plan']];
 const main = document.querySelector('main'), nav = document.querySelector('nav');
@@ -54,12 +54,12 @@ noteBills();
 addEventListener('hashchange', route);
 route();
 
-store.sync();
+store.sync().then(renew);
 addEventListener('online', () => store.sync());
 let hiddenAt = 0, dayShown = new Date().getDate();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (new Date().getDate() !== dayShown) { dayShown = new Date().getDate(); draw(); }
+  if (new Date().getDate() !== dayShown) { dayShown = new Date().getDate(); draw(); noteBills(); }
   if (Date.now() - hiddenAt > 60000) store.sync(); else store.sync({ refresh: false });
   navigator.serviceWorker?.controller?.postMessage('check');
 });

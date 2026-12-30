@@ -2,14 +2,14 @@
 import { norm, todayStr, daysBetween, round2 } from './calc.js';
 import { keyFor } from './suggest.js';
 
-// shortcut: worded from common alert styles, not from real HNB or Commercial Bank texts; tune once there are samples.
+// shortcut: only the HNB transfer alert is worded from a real text, the rest from common alert styles; tune once there are more samples.
 const MONEY = /\b(LKR|Rs|USD|EUR|GBP|AED|INR|SGD|AUD|CAD|MYR|THB)[.:]?\s*(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]*\.\d{2})(?!\d)/gi;
 const STOP = String.raw`(?=\s+(?:on|for|using|via|with|ref|dated|at|from|to|av[a-z]*|bal[a-z]*|your|amount|lkr|rs)\b|\s*,|\s*[.;:()](?:\s|$)|\s+\d{1,4}[/:.-]\d|\s*$)`;
 const NAME = String.raw`(?!your\b|a\/c|ac\b|acc|card\b|the\b|atm\b)([a-z][^,;\n]*?)`;
 
 function party(text, words) {
   for (const word of words) {
-    const hit = text.match(new RegExp(`\\b${word}[: ]\\s*${NAME}${STOP}`, 'i'))?.[1].replace(/\s+/g, ' ').trim();
+    const hit = text.match(new RegExp(`\\b${word}[: ]\\s*(?:[A-Z]{2,4}:)?${NAME}${STOP}`, 'i'))?.[1].replace(/\s+/g, ' ').trim();
     if (hit) return (hit === hit.toUpperCase() ? hit.toLowerCase().replace(/(^|[\s&/-])[a-z]/g, (c) => c.toUpperCase()) : hit).slice(0, 80);
   }
   return '';
@@ -22,10 +22,10 @@ export function readMessage({ text, at }, learned = []) {
   const currency = (money?.[1] || 'LKR').toUpperCase().replace('RS', 'LKR');
   const value = money ? round2(Number((money[2] || money[3]).replace(/,/g, ''))) : 0;
   const incoming = /credited|\bcredit\b(?!\s*card)|received|deposit|refund|revers/i.test(text) && !/debited|\bdebit\b(?!\s*card)|purchase|withdraw|spent/i.test(text);
-  const name = party(text, incoming ? ['from', 'by'] : ['at', 'location', 'to']) || (/withdraw|\bATM\b/i.test(text) ? 'Cash withdrawal' : '');
+  const name = party(text, incoming ? ['from', 'reason', 'by'] : ['at', 'location', 'reason', 'to']) || (/withdraw|\bATM\b/i.test(text) ? 'Cash withdrawal' : '');
   const known = learned.find((s) => s.id === norm(name)) || learned.find((s) => s.id.length > 3 && ` ${norm(name)} `.includes(` ${s.id} `));
   return {
-    bank: /\bHNB\b|hatton/i.test(text) ? 'HNB' : /com\s?bank|commercial bank/i.test(text) ? 'Commercial Bank' : 'Bank',
+    bank: /\bHNB\b|hatton|2462462/i.test(text) ? 'HNB' : /com\s?bank|commercial bank/i.test(text) ? 'Commercial Bank' : 'Bank',
     // The rupee amount of a foreign purchase is not known yet, so the user types it.
     amount: currency === 'LKR' && value > 0 ? value : null,
     foreign: currency === 'LKR' ? '' : `${currency} ${value}`,

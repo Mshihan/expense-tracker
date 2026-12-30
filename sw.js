@@ -54,11 +54,16 @@ self.addEventListener('fetch', (e) => {
 async function remind() {
   const noted = await caches.open('bills').then((c) => c.match(new URL('bills.json', self.registration.scope).href)).then((r) => (r ? r.json() : [])).catch(() => []);
   const now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  const due = noted.map((b) => ({ ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) })).filter((b) => b.days <= 1 && b.days >= -3);
-  const when = ({ label, days }) => `${label} is ${days === 1 ? 'due tomorrow' : days === 0 ? 'due today' : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
-  const [title, body] = !due.length ? ['Reminders are working', 'No bill is due right now.']
-    : due.length === 1 ? [when(due[0]), `${due[0].amount}. Tap to tick it off.`]
-    : [`${due.length} bills to pay`, `${due.map(when).join('. ')}.`];
+  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const bills = noted.map((b) => ({ time: '00:00', early: 1, ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) }));
+  // The bill whose time has just come is first; others that had theirs earlier today follow.
+  const due = bills.filter((b) => (b.days === b.early || (b.days <= 0 && b.days >= -3)) && b.time <= clock).sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : a.days - b.days));
+  const when = ({ label, days }) => `${label} is ${days === 1 ? 'due tomorrow' : days > 1 ? `due in ${days} days` : days === 0 ? 'due today' : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
+  const [first, ...rest] = due;
+  const title = first ? when(first) : 'Reminders are working';
+  const body = first ? `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}` : 'No bill needs you right now.';
+  // The same count as "Due now" on Home.
+  await self.navigator?.setAppBadge?.(bills.filter((b) => b.days <= 1 && b.days >= -7).length).catch(() => {});
   await self.registration.showNotification(title, { body, tag: 'bills', icon: 'icons/icon-192.png' });
 }
 self.addEventListener('push', (e) => e.waitUntil(remind()));

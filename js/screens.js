@@ -8,7 +8,7 @@ import { ring, heatmap, meter, monthColumns } from './charts.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
-import { canNotify, dayOf, setHour, turnOff, turnOn } from './remind.js';
+import { canNotify, dayOf, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
 export const ui = { monthId: null, day: null, ringScope: 'money', query: '', filter: null, guide: false };
@@ -86,7 +86,7 @@ function bankList(all, m) {
       const { amount, activity, key, date } = s;
       const note = s.failed ? 'Looks declined, so maybe nothing was paid' : twin ? `Looks logged already: ${C.nameOf(twin)}` : '';
       return h('div', { class: 'row pay bank' },
-        h('button', { class: 'pay-open', onclick: () => openEntry(null, m.id, { amount: amount ?? '', activity, key, date }, (done) => S.bankDone(msg.id, done)) },
+        h('button', { class: 'pay-open', onclick: () => openEntry(null, m.id, { amount: amount ?? '', activity, key, date, paid: true }, (done) => S.bankDone(msg.id, done)) },
           h('span', { class: 'grow' }, h('span', { class: 'label' }, activity || 'Payment'),
             h('small', null, `${s.bank}, ${C.dayTitle(date, today)}`), note && h('small', null, h('em', null, note)), h('small', { class: 'raw' }, msg.text)),
           h('span', { class: `num ${key === 'income' ? 'in' : ''}` }, amount == null ? s.foreign : `${key === 'income' ? '+' : ''}${C.fmtRs(amount)}`)),
@@ -104,9 +104,9 @@ function reminderSettings() {
     toast((await run()) || done);
     b.disabled = false;
   };
-  const about = h('p', { class: 'soft' }, 'One notification the day before a bill is due, one on the day, and one a day for three days if you have not ticked it.');
+  const about = h('p', { class: 'soft' }, 'Each bill has its own day and time: tap it in the plan. If you do not tick it, you are told once a day for three days more. The number on the app icon is how many bills are due now.');
   if (remind) {
-    return section('Bill reminders', h('p', null, 'On for this device, every day at about:'),
+    return section('Bill reminders', h('p', null, 'On for this device. Usual time, for bills without their own:'),
       h('div', { class: 'gap' }, seg('Time', [[8, '8 am'], [12, '12 noon'], [18, '6 pm']], remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.'))), about,
       h('div', { class: 'pair' }, h('button', { class: 'btn small quiet', onclick: act(() => setHour(remind.hour), 'Sent. It arrives in a few seconds.') }, 'Send a test'),
         h('button', { class: 'btn small quiet', onclick: act(turnOff, 'Reminders are off') }, 'Turn off')));
@@ -121,11 +121,11 @@ function bankSetup() {
   return section('Bank messages', h('p', { class: 'soft' }, 'Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
     h('div', { class: 'steps' }, h('details', null, h('summary', null, 'Set it up on this iPhone'), h('ol', null,
       h('li', null, 'Open Shortcuts, then Automation, then New Automation, and choose Message.'),
-      h('li', null, 'In Message Contains, type a word that is in every text from the bank, such as its name. Choose Run Immediately, then Next.'),
+      h('li', null, 'In Message Contains, type LKR. That covers every bank that writes it. Choose Run Immediately, then Next.'),
       h('li', null, 'Choose New Blank Automation and add the action Get Contents of URL. Paste the address as the URL.'),
       h('li', null, 'Open its details. Set Method to POST and Request Body to JSON.'),
       h('li', null, 'Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.'),
-      h('li', null, 'Tap Done. Repeat for the other bank.')),
+      h('li', null, 'Tap Done. The play button has no message to send, so it always says so: wait for a real text.')),
       h('div', { class: 'pair' }, copy('Address', S.state.conn.u), copy('Key', S.state.bank.key)))));
 }
 
@@ -417,12 +417,23 @@ function planSheet(m, kind, item) {
     const left = item && !budget && text('Still to pay', String(item.remaining), money);
     const error = h('p', { class: 'hint', role: 'status' });
     // The due day and the transfer choice belong to the bill's name, so next month's bill has them too.
-    const before = item ? lookOf(item.label) : {}, plan = { day: before.day, transfer: before.transfer === true };
+    const before = item ? lookOf(item.label) : {}, plan = { day: before.day, time: before.time, early: before.early, transfer: before.transfer === true };
     const dueText = h('span', { class: 'grow' }), feeText = h('small');
     const days = h('div', { class: 'days', role: 'group', 'aria-label': 'Day of the month', hidden: true });
     const due = h('button', { class: 'row', 'aria-expanded': 'false', onclick: () => { days.hidden = !days.hidden; due.setAttribute('aria-expanded', String(!days.hidden)); } }, icon('bell'), dueText, icon('down'));
+    const clock = h('input', { type: 'time', value: whenOf(plan).time, onchange: (e) => { plan.time = e.target.value || undefined; e.target.value = whenOf(plan).time; drawWhen(); } });
+    const early = h('div'), next = h('p', { class: 'soft', role: 'status' });
+    const when = h('div', { class: 'when' }, h('label', { class: 'switch-row' }, icon('clock'), h('span', { class: 'grow' }, 'Remind me at'), clock), early, next);
+    const drawWhen = () => {
+      when.hidden = !plan.day;
+      if (!plan.day) return;
+      early.replaceChildren(seg('First reminder', [[0, 'On the day'], [1, '1 day before'], [3, '3 days before']], whenOf(plan).early, (n) => { plan.early = n; drawWhen(); }));
+      const at = C.nextReminder(m, { day: plan.day, ...whenOf(plan) }, `${C.todayStr()}T${new Date().toTimeString().slice(0, 5)}`);
+      next.textContent = `Next: ${C.fmtDate(at.date, { weekday: 'short', day: 'numeric', month: 'short' })} at ${new Date(`${at.date}T${at.time}`).toLocaleTimeString([], { timeStyle: 'short' })}. After the due day, once a day for three days until you tick it.${S.state.remind || S.isDemo() ? '' : ' Turn reminders on in Settings to get it as a notification.'}`;
+    };
     const drawDue = () => {
-      dueText.replaceChildren('Due day', h('small', null, plan.day ? `The ${C.ordinal(plan.day)} of every month. You are reminded the day before.` : 'Not set, so there is no reminder'));
+      dueText.replaceChildren('Due day', h('small', null, plan.day ? `The ${C.ordinal(plan.day)} of every month` : 'Not set, so there is no reminder'));
+      drawWhen();
       days.replaceChildren(...Array.from({ length: 31 }, (_, i) => h('button', { 'aria-pressed': String(plan.day === i + 1), 'aria-label': C.ordinal(i + 1), onclick: () => { plan.day = plan.day === i + 1 ? undefined : i + 1; drawDue(); due.click(); } }, String(i + 1))));
       const total = C.parseAmount(amount.input.value);
       feeText.textContent = `Adds ${C.fmtRs(C.BANK_FEE)} when you tick it${plan.transfer && total > 0 ? `: ${C.fmtRs(C.round2(total + C.BANK_FEE))}` : ''}`;
@@ -456,8 +467,8 @@ function planSheet(m, kind, item) {
     drawLook();
     const keepLook = (label) => {
       if (budget) { if (chosen.icon || chosen.color) S.setLook(`c:${target()}`, chosen); return; }
-      const now = lookOf(label), news = { ...chosen, day: plan.day, transfer: plan.transfer || undefined };
-      if (chosen.icon || now.day !== news.day || now.transfer !== news.transfer) S.setLook(activityId(label), news);
+      const now = lookOf(label), news = { ...chosen, day: plan.day, time: plan.day && plan.time, early: plan.day && plan.early, transfer: plan.transfer || undefined };
+      if (chosen.icon || ['day', 'time', 'early', 'transfer'].some((k) => now[k] !== news[k])) S.setLook(activityId(label), news);
     };
 
     const send = async (button, busy, action, payload, done) => {
@@ -491,7 +502,7 @@ function planSheet(m, kind, item) {
     } }, item ? 'Save' : 'Add');
     const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
     const buttons = [save, remove].filter(Boolean);
-    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, !budget && [due, days, transfer], error, save, remove);
+    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, !budget && [due, days, when, transfer], error, save, remove);
   });
 }
 

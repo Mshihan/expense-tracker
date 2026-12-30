@@ -34,7 +34,7 @@ export function deleteEntry(entry, monthId, after) {
   });
 }
 
-/** With an `entry` it edits; without one it adds to that month, `preset` = { amount, activity, key, date } already filled in. `onLogged(true | false)`: saved | undone. */
+/** With an `entry` it edits; without one it adds to that month, `preset` = { amount, activity, key, date } already filled in; `paid`: that amount left the bank, so any transfer fee is in it. `onLogged(true | false)`: saved | undone. */
 export function openEntry(entry, monthId, preset, onLogged) {
   const all = months();
   if (open || !all.length) return;
@@ -56,8 +56,9 @@ export function openEntry(entry, monthId, preset, onLogged) {
   const given = s.activity;
   // A bank transfer adds the bank's fee. Remembered per name, so "Rent" has it the next time by itself.
   const isTransfer = (name) => lookOf(name).transfer === true;
-  if (entry && isTransfer(given) && entry.amount > BANK_FEE && (entry.amount - BANK_FEE) % 50 === 0) Object.assign(s, { transfer: true, expr: String(round2(entry.amount - BANK_FEE)) });
-  else s.transfer = !entry && isTransfer(given);
+  const whole = entry || (preset?.paid && preset);
+  if (whole && isTransfer(given) && whole.amount > BANK_FEE && (whole.amount - BANK_FEE) % 50 === 0) Object.assign(s, { transfer: true, expr: String(round2(whole.amount - BANK_FEE)) });
+  else s.transfer = !whole && isTransfer(given);
   const totalWith = (transfer) => { const sum = sumExpr(s.expr); return sum > 0 && transfer && s.key !== 'income' ? round2(sum + BANK_FEE) : sum; };
   const sumUp = () => totalWith(s.transfer);
   if (!s.key) s.key = usual();
@@ -110,7 +111,7 @@ export function openEntry(entry, monthId, preset, onLogged) {
     fee.setAttribute('aria-label', `Bank transfer, adds ${fmtRs(BANK_FEE)}`);
     drawAmount(); drawSave();
   }
-  function recall() { if (!entry && !s.asked) s.transfer = isTransfer(s.activity); }
+  function recall() { if (!whole && !s.asked) s.transfer = isTransfer(s.activity); }
   function drawAmount() {
     const total = sumUp(), withFee = total !== sumExpr(s.expr);
     const parts = (withFee || s.expr.includes('+')) && h('small', null, (withFee ? s.expr.replace(/[.+]+$/, '') : s.expr).replaceAll('+', ' + ').replace(/\d+(?=\.|\s|$)/g, (n, at, all) => (all[at - 1] === '.' ? n : Number(n).toLocaleString('en-US'))), withFee && ` + ${BANK_FEE} bank fee`);
