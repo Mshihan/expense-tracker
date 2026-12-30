@@ -548,7 +548,7 @@ function deletePlan(m, item, after) {
 }
 
 /** Categories that can still get a budget. The bills add up to the one for Debts & bills. */
-const freeCategories = (m) => m.categories.filter((c) => c.key !== 'income' && !m.plan.some((p) => p.tracks === c.key) && !(c.key === 'debts' && C.billsOf(m).length));
+const freeCategories = (m) => m.categories.filter((c) => c.key !== 'income' && !m.plan.some((p) => p.tracks === c.key) && !(c.key === 'debts' && C.looseOf(m).length));
 
 /** Adds or changes one bill or budget. `kind` is 'bill' or 'budget'; without an `item` it adds. */
 function planSheet(m, kind, item) {
@@ -703,7 +703,7 @@ export function plan() {
   const s = C.summary(m, C.todayStr());
   const canBudget = freeCategories(m).length > 0;
   const add = (label, kind) => h('button', { class: 'btn quiet with-icon', onclick: () => planSheet(m, kind) }, icon('plus'), label);
-  const billed = C.sum(fixed), inside = fixed.filter((p) => !C.homeOf(m, p)), key = billKey(m);
+  const billed = C.sum(fixed), inside = C.looseOf(m), key = billKey(m);
   // Added up here, so it is right for a sheet without that line too.
   const debts = inside.length > 0 && { label: key === 'debts' ? catLabel(key) : 'Bills', amount: C.sum(inside), remaining: C.sum(inside.map((p) => ({ amount: p.remaining }))), tracks: key, bills: true };
   const lines = [...tracked, debts].filter(Boolean);

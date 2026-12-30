@@ -88,15 +88,17 @@ export const nameOf = (e) => e.activity.trim() || 'No name';
 
 /** The plan's bills, and its budgets. Next to bills, Debts & bills is their sum and not one more budget. */
 export const billsOf = (month) => month.plan.filter((p) => !p.tracks);
-export const budgetsOf = (month) => month.plan.filter((p) => p.tracks && !(p.tracks === 'debts' && billsOf(month).length));
+export const budgetsOf = (month) => month.plan.filter((p) => p.tracks && !(p.tracks === 'debts' && (p.group || looseOf(month).length)));
 /** The budget a bill counts inside: that of its own type. Without one it counts in Debts & bills. */
 export const homeOf = (month, bill) => bill.type && month.plan.find((p) => p.tracks === bill.type);
+/** The bills that count in Debts & bills itself. */
+export const looseOf = (month) => billsOf(month).filter((p) => !homeOf(month, p));
 /** What the unpaid bills of a type will still take from its budget. */
 export const heldFor = (month, key) => sum(billsOf(month).filter((p) => p.type === key && !p.paid && p.remaining > 0).map((p) => ({ amount: p.remaining })));
 /** Does the sheet's plan hold Debts & bills as an amount of its own, so that the bills count twice there? */
 export function billsApart(month) {
-  const line = month.plan.find((p) => p.tracks === 'debts'), bills = billsOf(month);
-  return !!line && bills.length > 0 && (!line.group || line.amount !== sum(bills.filter((p) => !homeOf(month, p))));
+  const line = month.plan.find((p) => p.tracks === 'debts'), bills = looseOf(month);
+  return !!line && bills.length > 0 && (!line.group || line.amount !== sum(bills));
 }
 
 export function summary(month, today) {
