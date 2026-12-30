@@ -37,17 +37,19 @@ main.addEventListener('swipeshut', catchUp);
 
 function go(name) {
   document.activeElement?.blur?.();
-  screen = name;
+  const [base, page] = name.split('/'); // 'settings/lock' is the sheet Lock over Settings
+  screen = base;
   Object.assign(screens.ui, { allMonths: false, when: null, limit: 250 }); // Activity always starts on one month
-  history.replaceState(null, '', `#${name}`);
+  history.replaceState(null, '', `#${base}`);
   draw();
   main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   main.scrollTop = 0;
+  if (page) screens.openSetting(page);
 }
 
 function route() {
   const name = location.hash.slice(1);
-  if (name === 'add') { go('home'); openEntry(null, screens.addTo()); } else if (typeof screens[name] === 'function' && ['home', 'activity', 'insights', 'plan', 'settings'].includes(name)) go(name);
+  if (name === 'add') { go('home'); openEntry(null, screens.addTo()); } else if (['home', 'activity', 'insights', 'plan', 'settings'].includes(name.split('/')[0])) go(name);
   else go('home');
 }
 

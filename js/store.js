@@ -42,7 +42,8 @@ export const state = {
 };
 
 const listeners = new Set();
-export const subscribe = (fn) => listeners.add(fn);
+/** Returns how to stop it. */
+export const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = () => listeners.forEach((fn) => fn());
 
 export const months = () => Q.view(state);

@@ -1,6 +1,6 @@
 // The lock: a PIN, and Face ID or a fingerprint if the phone has it. It keeps people who hold the phone out of the app.
 // It does not encrypt what the app keeps on the phone; the phone's own passcode does that.
-import { h, icon, confirmDelete, openSheet, toast } from './dom.js';
+import { h, icon, confirmDelete, openSheet, switchRow, toast } from './dom.js';
 import { disconnect, waitingOps } from './store.js';
 
 export const DIGITS = 4;
@@ -197,17 +197,17 @@ const offerFace = (redraw) => openSheet(`Use ${FACE} too?`, (close) => h('div', 
   h('div', { class: 'pair' }, h('button', { class: 'btn quiet', onclick: close }, 'Not now'),
     h('button', { class: 'btn', onclick: async () => { const ok = await addFace(); close(); redraw(); toast(ok ? `${FACE} is on` : `${FACE} was not turned on. Your PIN works.`); } }, 'Turn on'))), { className: 'ask' });
 
-/** The rows for Settings. `redraw` shows them anew. */
+export const lockState = () => (!kept ? 'Off' : kept.face && FACE === 'Face ID' ? FACE : 'On');
+/** The page in Settings. `redraw` shows it anew. */
 export function lockSettings(redraw) {
-  const small = (label, onclick) => h('button', { class: 'btn small quiet', onclick }, label);
+  const face = FACE === 'Face ID' ? FACE : 'Fingerprint or face', list = (...rows) => h('div', { class: 'list' }, ...rows), note = (text) => h('p', { class: 'soft' }, text);
+  const when = 'The app asks when it opens, and after a minute in the background.';
   if (!kept) {
-    return [h('p', { class: 'soft' }, `Ask for a PIN${FACE === 'Face ID' ? ' or Face ID' : ', a fingerprint or your face'} when the app opens, and after a minute in the background.`),
-      h('button', { class: 'btn', onclick: () => choose('Choose a PIN', () => { redraw(); if (hasFace()) offerFace(redraw); else toast('The lock is on'); }) }, 'Turn on the lock')];
+    return [list(switchRow('lock', 'Lock with a PIN', null, false, () => choose('Choose a PIN', () => { redraw(); if (hasFace()) offerFace(redraw); else toast('The lock is on'); }))),
+      note(`${when} You can add ${FACE} after you choose a PIN.`)];
   }
-  return [h('p', null, kept.face ? `On, with your PIN and ${FACE}.` : 'On, with your PIN.'),
-    h('p', { class: 'soft' }, 'It locks when you open the app, and after a minute in the background.'),
-    h('div', { class: 'pair' }, small('Change PIN', () => confirmed(() => choose('Choose a new PIN', () => { redraw(); toast('Your new PIN is set'); }))),
-      kept.face ? small(`${FACE === 'Face ID' ? FACE : 'Face'} off`, () => confirmed(() => { keep({ ...kept, face: null }); redraw(); toast(`${FACE} is off. You can also remove the passkey in your phone's Passwords.`); }))
-        : small(`Add ${FACE === 'Face ID' ? FACE : 'face'}`, () => offerFace(redraw))),
-    small('Turn off the lock', () => confirmed(() => { keep(null); redraw(); toast('The lock is off'); }))];
+  return [list(switchRow('lock', 'Lock with a PIN', null, true, () => confirmed(() => { keep(null); redraw(); toast('The lock is off'); })),
+    switchRow('face', face, null, Boolean(kept.face), () => (kept.face ? confirmed(() => { keep({ ...kept, face: null }); redraw(); toast(`${face} is off. You can also remove the passkey in your phone's Passwords.`); }) : offerFace(redraw))),
+    h('button', { class: 'row', onclick: () => confirmed(() => choose('Choose a new PIN', () => { redraw(); toast('Your new PIN is set'); })) }, icon('digits'), h('span', { class: 'grow' }, 'Change PIN'), icon('next'))),
+  note(`${when} Your PIN always works, also when ${FACE} does not.`)];
 }

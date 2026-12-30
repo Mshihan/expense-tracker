@@ -1,8 +1,8 @@
 // Each screen is a function that returns fresh nodes from the current state.
-import { h, icon, bin, openBubble, openSheet, confirmDelete, swipeRow, toast, turning } from './dom.js';
+import { h, icon, bin, openBubble, openSheet, confirmDelete, swipeRow, switchRow, toast, turning } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, expected, incomeId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
-import { lockSettings } from './lock.js';
+import { lockSettings, lockState } from './lock.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
 import { ring, heatmap, meter, monthColumns } from './charts.js';
@@ -90,7 +90,7 @@ function entryRow(e, m, showDate) {
 }
 
 const seg = (label, options, value, onPick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
-  options.map(([v, text]) => h('button', { 'aria-pressed': String(v === value), onclick: () => onPick(v) }, text)));
+  options.map(([v, text, label]) => h('button', { 'aria-pressed': String(v === value), 'aria-label': label, onclick: () => onPick(v) }, text)));
 
 /** Payments the bank texted about that are not logged yet. */
 function bankList(all, m) {
@@ -112,49 +112,15 @@ function bankList(all, m) {
     waiting.length > 5 && h('p', { class: 'soft' }, `${waiting.length - 5} more after these.`));
 }
 
-/** How to let the iPhone pass bank texts on. The key can only add messages. */
-function reminderSettings() {
-  const { remind } = S.state;
-  const act = (run, done) => async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true;
-    toast((await run()) || done);
-    b.disabled = false;
-  };
-  const about = h('p', { class: 'soft' }, 'Tap a scheduled record in Plan to set its day and time. Until you tick it, you are reminded once a day, for three days at most.');
-  if (remind) {
-    return section('Reminders', card(h('p', null, 'On for this device. Usual time, for records without their own:'),
-      seg('Time', [[8, '8 am'], [12, '12 noon'], [18, '6 pm']], remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.')), about,
-      h('div', { class: 'pair' }, h('button', { class: 'btn small quiet', onclick: act(() => setHour(remind.hour), 'Sent. It arrives in a few seconds.') }, 'Send a test'),
-        h('button', { class: 'btn small quiet', onclick: act(turnOff, 'Reminders are off') }, 'Turn off'))));
-  }
-  return section('Reminders', card(about, canNotify() ? h('button', { class: 'btn', onclick: startReminders }, 'Turn on reminders')
-    : h('p', null, 'To turn them on, open the app from its icon on your Home Screen. iPhone does not allow notifications in Safari.')));
-}
-function bankSetup() {
-  const copy = (label, value) => h('button', { class: 'btn small quiet', onclick: async () => {
-    try { await navigator.clipboard.writeText(value); toast(`${label} copied`); } catch { toast('Copying was not allowed.'); }
-  } }, `Copy ${label.toLowerCase()}`);
-  return section('Bank messages', card(h('p', { class: 'soft' }, 'Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
-    h('div', { class: 'steps' }, h('details', null, h('summary', null, 'Set it up on this iPhone'), h('ol', null,
-      h('li', null, 'Open Shortcuts, then Automation, then New Automation, and choose Message.'),
-      h('li', null, 'In Message Contains, type LKR. That covers every bank that writes it. Choose Run Immediately, then Next.'),
-      h('li', null, 'Choose New Blank Automation and add the action Get Contents of URL. Paste the address as the URL.'),
-      h('li', null, 'Open its details. Set Method to POST and Request Body to JSON.'),
-      h('li', null, 'Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.'),
-      h('li', null, 'Tap Done. The play button has no message to send, so it always says so: wait for a real text.')),
-      h('div', { class: 'pair' }, copy('Address', S.state.conn.u), copy('Key', S.state.bank.key))))));
-}
-
 function notices(all, m) {
   const out = [];
   const note = (text, label, run, cls = '') => out.push(h('div', { class: `card notice ${cls}` }, h('p', null, text), h('button', { class: 'btn small', onclick: run }, label)));
   const failed = S.failedOps().length;
-  if (S.isDemo()) note('This is a demo. All of it is invented.', 'Connect my sheet', () => go('settings'));
-  if (S.state.needsAuth) note('Your sheet no longer accepts this phone. New entries are kept here until you reconnect.', 'Reconnect', () => go('settings'), 'bad');
-  if (failed) note(`${plural(failed, 'change')} did not reach the sheet.`, 'Review', () => go('settings'), 'bad');
+  if (S.isDemo()) note('This is a demo. All of it is invented.', 'Connect my sheet', () => go('settings/sheet'));
+  if (S.state.needsAuth) note('Your sheet no longer accepts this phone. New entries are kept here until you reconnect.', 'Reconnect', () => go('settings/sheet'), 'bad');
+  if (failed) note(`${plural(failed, 'change')} did not reach the sheet.`, 'Review', () => go('settings/sheet'), 'bad');
   // Budgets in the sheet lean on its TOTALS row, so say so when that row is wrong.
-  if (m && !m.totalsOk && m.plan.some((p) => p.tracks)) note('The TOTALS row of this tab misses some entries, so what is left in the plan may be off.', 'Review', () => go('settings'));
+  if (m && !m.totalsOk && m.plan.some((p) => p.tracks)) note('The TOTALS row of this tab misses some entries, so what is left in the plan may be off.', 'Review', () => go('settings/sheet'));
   const today = C.todayStr();
   const [year, month] = today.split('-').map(Number);
   const newest = all.at(-1);
@@ -164,11 +130,14 @@ function notices(all, m) {
   return out;
 }
 
+function syncText() {
+  const waiting = S.waitingOps().length, { net, needsAuth } = S.state;
+  return net === 'busy' ? 'Syncing' : needsAuth ? 'Not connected' : waiting ? `${waiting} waiting` : net === 'offline' ? 'Offline' : net === 'error' ? 'Sync problem' : 'Synced';
+}
 function syncBadge() {
   const waiting = S.waitingOps().length;
   if (S.isDemo()) return demoTag();
-  const { net } = S.state;
-  const text = net === 'busy' ? 'Syncing' : S.state.needsAuth ? 'Not connected' : waiting ? `${waiting} waiting` : net === 'offline' ? 'Offline' : net === 'error' ? 'Sync problem' : 'Synced';
+  const { net } = S.state, text = syncText();
   return h('button', { class: `sync ${net === 'busy' ? 'busy' : net === 'idle' && !waiting ? '' : 'attention'}`, 'aria-label': `${text}. Tap to sync`, onclick: () => S.sync() }, net === 'busy' ? turning(text) : text);
 }
 
@@ -188,11 +157,11 @@ function bellList(close) {
   const rows = list.map((a) => {
     if (a.kind === 'bill') {
       return row(activityMark(a.p.label, billKey(a.m, a.p)), a.p.label, [h('em', { class: a.days < 0 && 'late' }, C.dueText(a.date, today, a.p.income ? 'Expected' : 'Due')), `, ${C.fmtRs(a.p.remaining)}`], () => planSheet(a.m, a.p.income ? 'income' : 'bill', a.p),
-        h('button', { class: 'btn small', 'aria-label': `${a.p.label} is ${a.p.income ? 'received' : 'paid'}`, onclick: () => { close(); tick(a.m, a.p); } }, a.p.income ? 'Received' : 'Paid'));
+        h('button', { class: 'btn small', 'aria-label': `${a.p.label} is ${a.p.income ? 'received' : 'paid'}`, onclick: () => { close(); tick(a.m, a.p); } }, icon('check')));
     }
     if (a.kind === 'bank') return row(mark('cash', 'saving'), `${plural(a.n, 'bank message')} to check`, 'Tap to add as entries', () => { go('home'); document.querySelector('.bank')?.scrollIntoView({ block: 'center' }); });
-    if (a.kind === 'failed') return row(mark('other', 'red'), `${plural(a.n, 'change')} did not reach the sheet`, 'Tap to see why', () => go('settings'));
-    if (a.kind === 'auth') return row(mark('other', 'red'), 'Your sheet does not accept this phone', 'Tap to connect again', () => go('settings'));
+    if (a.kind === 'failed') return row(mark('other', 'red'), `${plural(a.n, 'change')} did not reach the sheet`, 'Tap to see why', () => go('settings/sheet'));
+    if (a.kind === 'auth') return row(mark('other', 'red'), 'Your sheet does not accept this phone', 'Tap to connect again', () => go('settings/sheet'));
     return row(mark('clock', 'debts'), `${plural(a.bills, 'scheduled record')} without a day`, 'Set the day to be reminded', () => { setMonth(a.m.id); go('plan'); },
       h('button', { class: 'icon-btn', 'aria-label': 'Do not show this again', onclick: () => { close(); S.setPrefs({ noDays: true }); } }, icon('close')));
   });
@@ -201,7 +170,7 @@ function bellList(close) {
     .sort((a, b) => (`${a.date}${a.time}` < `${b.date}${b.time}` ? -1 : 1));
   return [rows.length ? h('div', { class: 'list' }, rows) : h('p', null, 'Nothing is waiting for you.'),
     next && h('p', { class: 'soft' }, `Next reminder: ${next.label}, ${reminderAt(next)}`),
-    !S.isDemo() && !S.state.remind && canNotify() && h('button', { class: 'btn small', onclick: async (e) => { await startReminders(e); close(); } }, 'Also notify me on this phone')];
+    !S.isDemo() && !S.state.remind && canNotify() && h('button', { class: 'btn small with-icon', onclick: async (e) => { await startReminders(e); close(); } }, icon('bell'), 'Also notify me on this phone')];
 }
 const reminderAt = ({ date, time }) => `${C.fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })} at ${new Date(`${date}T${time}`).toLocaleTimeString([], { timeStyle: 'short' })}`;
 
@@ -687,7 +656,7 @@ function planSheet(m, kind, item) {
 
     const way = !budget && !item && h('div');
     const drawWay = () => {
-      way.replaceChildren(seg('Money', [['out', 'Money out'], ['in', 'Money in']], isIncome() ? 'in' : 'out', (v) => {
+      way.replaceChildren(seg('Money', [['out', [icon('out'), 'Money out']], ['in', [icon('income'), 'Money in']]], isIncome() ? 'in' : 'out', (v) => {
         type = v === 'in' ? 'income' : billKey(m);
         if (types) { types.hidden = isIncome(); types.querySelector('select').value = type; drawType(); }
         drawWay(); drawRepeat(); drawDue(); drawLook();
@@ -802,7 +771,7 @@ export function plan() {
 }
 
 /* ---------- settings ---------- */
-const PALETTES = [['monsoon', 'Monsoon'], ['tea', 'Tea country'], ['araliya', 'Araliya']];
+const PALETTES = [['monsoon', 'Monsoon'], ['tea', 'Tea'], ['araliya', 'Araliya']];
 
 function describe(op) {
   const money = (e) => `${C.nameOf(e)}, ${C.fmtRs(e.amount)}`;
@@ -813,7 +782,7 @@ function describe(op) {
 }
 
 function failedRow(op) {
-  const discard = () => h('button', { class: 'btn small quiet', onclick: () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard') }, 'Discard');
+  const discard = () => bin('Discard', () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard'));
   const all = S.months(), { noTab, savedIn } = op.action === 'add' ? stuckAdd(all, op) : { noTab: !all.some((m) => m.id === op.monthId) };
   if (op.action === 'add' && savedIn && op.failed.code !== 'SERVER') {
     return h('div', { class: 'card failed' }, h('p', null, describe(op)), h('small', null, `The same entry is already in ${C.monthLabel(savedIn)}, so you can discard this one.`), h('div', { class: 'pair' }, discard()));
@@ -834,7 +803,7 @@ function failedRow(op) {
       discard(),
       editable && h('button', { class: 'btn small quiet', onclick: () => openEntry({ id: op.tmp, date: op.date, activity: op.activity, key: op.key, amount: op.amount, rejected: true }, op.monthId) }, 'Edit'),
       gone && op.action === 'update' ? h('button', { class: 'btn small', onclick: () => { const { date, activity: a, key, amount } = op; S.discardOp(op); S.write({ action: 'add', monthId: op.monthId, date, activity: a, key, amount }); } }, 'Add as new')
-        : !(gone && op.action === 'remove') && h('button', { class: 'btn small', onclick: () => S.retryOp(op) }, op.failed.code === 'CONFLICT' ? 'Apply anyway' : 'Retry')));
+        : !(gone && op.action === 'remove') && h('button', { class: 'btn small', 'aria-label': op.failed.code === 'CONFLICT' ? 'Apply anyway' : 'Retry', onclick: () => S.retryOp(op) }, ...(op.failed.code === 'CONFLICT' ? ['Apply anyway'] : [icon('sync')]))));
 }
 
 /** docs/SETUP.md in short, for someone who has only this screen. */
@@ -847,14 +816,14 @@ const SCRIPT_STEPS = [
   'Copy the web app address and reload the sheet. The menu Expense app appears, and may ask for that address.',
 ];
 
-function connectForm() {
+function connectForm(done) {
   const error = h('p', { class: 'hint', role: 'status' });
   const code = h('textarea', { rows: 3, 'aria-label': 'Connection code', placeholder: 'Paste the connection code', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const button = h('button', { class: 'btn', onclick: async () => {
     button.disabled = true;
     button.replaceChildren(...turning('Connecting…'));
     error.textContent = '';
-    try { await S.connect(code.value); ui.monthId = null; toast('Connected to your sheet'); go('home'); } catch (e) { error.textContent = e.message; }
+    try { await S.connect(code.value); ui.monthId = null; done(); toast('Connected to your sheet'); go('home'); } catch (e) { error.textContent = e.message; }
     button.disabled = false;
     button.textContent = 'Connect my sheet';
   } }, 'Connect my sheet');
@@ -868,10 +837,21 @@ function connectForm() {
   h('div', { class: 'field' }, code), error, button);
 }
 
-function settingsBody() {
-  const { state } = S;
-  const waiting = S.waitingOps(), failed = S.failedOps(), broken = S.months().filter((m) => !m.totalsOk);
-  const status = state.needsAuth ? 'The sheet no longer accepts this phone.' : state.net === 'busy' ? turning('Syncing…') : state.netMessage || (state.lastSync ? `Last synced ${new Date(state.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not synced yet');
+// shortcut: one fixed name, until there is a place to type it.
+const OWNER = 'Sihan Nilam';
+const note = (...text) => h('p', { class: 'soft' }, ...text);
+const fact = (pic, label, value) => h('div', { class: 'row' }, icon(pic), h('span', { class: 'grow' }, label), h('span', { class: 'value' }, value));
+const copy = (label, value) => h('button', { class: 'btn small quiet with-icon', 'aria-label': `Copy ${label.toLowerCase()}`, onclick: async () => {
+  try { await navigator.clipboard.writeText(value); toast(`${label} copied`); } catch { toast('Copying was not allowed.'); }
+} }, icon('copy'), label);
+const hourName = (n) => ({ 8: '8 am', 12: '12 noon', 18: '6 pm' })[n] || `${n}:00`;
+const lastSynced = () => (S.state.lastSync ? new Date(S.state.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Not yet');
+const missing = () => S.months().filter((m) => !m.totalsOk);
+
+/* What each bottom sheet of Settings holds. `close` shuts it. */
+function sheetPage(close) {
+  const { state } = S, waiting = S.waitingOps().length, failed = S.failedOps(), broken = missing();
+  if (S.isDemo() || state.needsAuth) return [note(S.isDemo() ? 'You are looking at invented data. Connect your own sheet to start.' : 'Your sheet no longer accepts this phone. Connect it again with a new code.'), card(connectForm(close)), failed.length > 0 && section('Not in the sheet', failed.map(failedRow))];
   const fix = (m) => async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
@@ -879,27 +859,83 @@ function settingsBody() {
     toast(res.ok ? `${C.monthLabel(m)} totals fixed` : res.message);
     b.disabled = false;
   };
-  return [
-    S.isDemo() ? section('Connect your sheet', card(connectForm())) : section('Your sheet', card(
-      h('p', null, status), waiting.length > 0 && h('p', null, `${plural(waiting.length, 'change')} waiting to reach the sheet. ${waiting.length === 1 ? 'It is' : 'They are'} saved on this phone.`),
-      state.needsAuth ? connectForm() : h('p', { class: 'soft' }, 'Changes are sent by themselves. To read the sheet again, pull down on any screen.'))),
+  return [list(fact('table', 'Status', state.net === 'busy' ? turning('Syncing') : syncText()), fact('sync', 'Last synced', lastSynced()), fact('calendar', 'Months', String(S.months().length)), waiting > 0 && fact('clock', 'Waiting to be sent', String(waiting))),
+    state.netMessage && note(state.netMessage), note('Your entries are kept in your own Google Sheet. Changes are sent by themselves. To read the sheet again, pull down on any screen.'),
     failed.length > 0 && section('Not in the sheet', failed.map(failedRow)),
-    !S.isDemo() && reminderSettings(),
-    section('Appearance', card(
-      seg('Theme', [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], state.prefs.theme, (theme) => S.setPrefs({ theme })),
-      h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name))))),
-    section('Lock', card(lockSettings(redraw))),
-    broken.length > 0 && section('Totals that miss rows', h('p', { class: 'soft' }, 'The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
-      h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small quiet', onclick: fix(m) }, 'Fix'))))),
-    !S.isDemo() && S.state.bank.key && bankSetup(),
-    section('Faster logging', card(h('p', { class: 'soft' }, 'This address opens straight on the add sheet. Use it in an iPhone shortcut and give the shortcut to Back Tap. iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.'), h('p', { class: 'address' }, new URL('#add', location.href.split('#')[0]).href))),
-    !S.isDemo() && section('This phone', list(h('button', { class: 'more danger', onclick: () => openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
-      h('p', null, state.queue.length ? `${plural(state.queue.length, 'change')} not yet in the sheet will be lost. Everything already in the sheet stays there.` : 'Your sheet is not changed. The copy on this phone is removed.'),
-      h('div', { class: 'pair' }, h('button', { class: 'btn quiet', onclick: close }, 'Cancel'), h('button', { class: 'btn danger', onclick: () => { close(); S.disconnect(); ui.monthId = null; go('home'); } }, 'Disconnect'))), { className: 'ask' }) }, 'Disconnect this phone'))),
-  ];
+    broken.length > 0 && section('Totals that miss rows', note('The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
+      list(broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small quiet', 'aria-label': `Fix ${C.monthLabel(m)}`, onclick: fix(m) }, icon('tool')))))),
+    list(h('button', { class: 'more danger', onclick: () => disconnect(close) }, icon('power'), 'Disconnect this phone'))];
+}
+/** How to let the iPhone pass bank texts on. The key can only add messages. */
+function bankPage(close) {
+  const step = (...text) => h('li', null, ...text), n = S.bankWaiting().length;
+  return [note('Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
+    n > 0 && list(h('button', { class: 'row', onclick: () => { close(); go('home'); } }, h('span', { class: 'grow' }, `${plural(n, 'message')} to check`), icon('next'))),
+    section('Set it up once', card(h('ol', { class: 'steps' },
+      step('Open Shortcuts, then Automation, then New Automation, and choose Message.'),
+      step('In Message Contains, type LKR. That covers every bank that writes it. Choose Run Immediately, then Next.'),
+      step('Choose New Blank Automation and add the action Get Contents of URL. Paste the address as the URL.', h('div', null, copy('Address', S.state.conn.u))),
+      step('Open its details. Set Method to POST and Request Body to JSON.'),
+      step('Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.', h('div', null, copy('Key', S.state.bank.key))),
+      step('Tap Done. The play button has no message to send, so it always says so: wait for a real text.'))))];
+}
+function quickPage() {
+  const address = new URL('#add', location.href.split('#')[0]).href, step = (...text) => h('li', null, ...text);
+  return [note('Add an entry by tapping the back of your iPhone twice.'),
+    section('Set it up once', card(h('ol', { class: 'steps' },
+      step('Copy the address.', h('div', null, copy('Address', address))),
+      step('In Shortcuts, make a new shortcut with the action Open URLs, and paste the address.'),
+      step('In iPhone Settings, open Accessibility, Touch, Back Tap. Choose Double Tap, then your shortcut.')))),
+    note('iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.')];
+}
+function remindersPage() {
+  const { remind } = S.state;
+  const act = (run, done) => async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    toast((await run()) || done);
+    b.disabled = false;
+  };
+  const about = note('Tap a scheduled record in Plan to set its day and time. Until you tick it, you are reminded once a day, for three days at most.');
+  if (!remind && !canNotify()) return [card(h('p', null, 'To turn reminders on, open the app from its icon on your Home Screen. iPhone does not allow notifications in Safari.')), about];
+  return [list(switchRow('bell', 'Reminders on this device', null, Boolean(remind), remind ? act(turnOff, 'Reminders are off') : startReminders)), about,
+    remind && section('Usual time', card(seg('Usual time', [8, 12, 18].map((n) => [n, hourName(n)]), remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.'))), note('For scheduled records without a time of their own.')),
+    remind && list(h('button', { class: 'more', onclick: act(() => setHour(remind.hour), 'Sent. It arrives in a few seconds.') }, icon('bell'), 'Send a test'))];
+}
+const PAGES = { sheet: ['Google Sheet', sheetPage], bank: ['Bank messages', bankPage], reminders: ['Reminders', remindersPage], lock: ['Lock', (close, draw) => lockSettings(() => { draw(); redraw(); })], quick: ['Quick add', quickPage] };
+const offered = (id) => Object.hasOwn(PAGES, id) && (id === 'bank' ? !S.isDemo() && Boolean(S.state.bank.key) : id !== 'reminders' || !S.isDemo());
+
+/** Opens one topic of Settings as a sheet, which follows every change until it is closed. */
+export function openSetting(id) {
+  if (!offered(id)) return;
+  const [title, page] = PAGES[id], body = h('div', { class: 'sheet-body' });
+  let stop;
+  openSheet(title, (close) => {
+    const typing = () => { const code = body.querySelector('textarea'); return code && (code.value || code === document.activeElement); };
+    const draw = () => { if (offered(id) && !typing()) body.replaceChildren(...page(close, draw).flat(9).filter(Boolean)); };
+    draw();
+    stop = S.subscribe(draw);
+    return body;
+  }, { onClose: () => stop() });
+}
+
+function disconnect(after) {
+  const n = S.state.queue.length;
+  openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
+    h('p', null, n ? `${plural(n, 'change')} not yet in the sheet will be lost. Everything already in the sheet stays there.` : 'Your sheet is not changed. The copy on this phone is removed.'),
+    h('div', { class: 'pair' }, h('button', { class: 'btn quiet', onclick: close }, 'Cancel'), h('button', { class: 'btn danger', onclick: () => { close(); after(); S.disconnect(); ui.monthId = null; go('home'); } }, 'Disconnect'))), { className: 'ask' });
 }
 
 export function settings() {
-  return [h('header', { class: 'slab plain' }, h('div', { class: 'slab-top' }, h('button', { class: 'icon-btn', 'aria-label': 'Back to Home', onclick: () => go('home') }, icon('back')), h('div', { class: 'title' }, h('h1', null, 'Settings'), demoTag()))),
-    h('div', { class: 'body' }, settingsBody())];
+  const demo = S.isDemo(), { state } = S, failed = S.failedOps().length, broken = missing().length, texts = S.bankWaiting().length;
+  const row = (id, pic, color, value, wrong) => offered(id) && h('button', { class: 'row', onclick: () => openSetting(id) }, mark(pic, color), h('span', { class: 'grow' }, PAGES[id][0]), h('span', { class: `value ${wrong ? 'wrong' : ''}` }, value), icon('next'));
+  const sheet = demo ? ['Connect'] : state.needsAuth ? ['Reconnect', true] : failed ? [`${failed} to review`, true] : broken ? [`${broken} to fix`] : [plural(S.months().length, 'month')];
+  return [h('header', { class: 'slab' }, h('div', { class: 'slab-top profile' }, h('button', { class: 'icon-btn', 'aria-label': 'Back to Home', onclick: () => go('home') }, icon('back')),
+    h('span', { class: 'avatar', 'aria-hidden': 'true' }, demo ? icon('people') : OWNER.split(' ').map((w) => w[0]).join('')),
+    h('div', { class: 'grow' }, h('div', { class: 'hero-line' }, h('p', null, 'Settings'), syncBadge()), h('h1', null, demo ? 'Your name' : OWNER)))),
+  h('div', { class: 'body' },
+    h('div', { class: 'card lift choices' }, seg('Theme', [['system', icon('auto'), 'Theme like the iPhone'], ['light', icon('sun'), 'Light'], ['dark', icon('moon'), 'Dark']], state.prefs.theme, (theme) => S.setPrefs({ theme })),
+      seg('Colours', PALETTES.map(([id, name]) => [id, h('i', { class: 'dot', 'data-palette': id }), name]), state.prefs.palette, (palette) => S.setPrefs({ palette }))),
+    h('div', { class: 'list topics' }, row('sheet', 'table', 'saving', ...sheet), row('bank', 'message', 'needs', texts ? `${texts} to check` : ''), row('reminders', 'bell', 'red', state.remind ? hourName(state.remind.hour) : 'Off'),
+      row('lock', 'lock', 'slate', lockState()), row('quick', 'bolt', 'petrol', '')))];
 }

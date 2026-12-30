@@ -37,10 +37,24 @@ const ICONS = {
   trash: 'M4.8 7h14.4M9 7v-.6A2.4 2.4 0 0 1 11.4 4h1.2A2.4 2.4 0 0 1 15 6.4V7M6.4 7l.75 10.1A3.2 3.2 0 0 0 10.34 20h3.32a3.2 3.2 0 0 0 3.19-2.9L17.6 7M10.3 11.2v4.6M13.7 11.2v4.6',
   lock: 'M8 10.5V8a4 4 0 0 1 8 0v2.5M7.5 10.5h9a2.5 2.5 0 0 1 2.5 2.5v4.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5V13a2.5 2.5 0 0 1 2.5-2.5zM12 14.3v1.9',
   face: 'M4 8.5V7a3 3 0 0 1 3-3h1.5M15.5 4H17a3 3 0 0 1 3 3v1.5M20 15.5V17a3 3 0 0 1-3 3h-1.5M8.5 20H7a3 3 0 0 1-3-3v-1.5M8.8 9v1.2M15.2 9v1.2M12 9v3a1 1 0 0 1-1 1M9 15.8c1.8 1.4 4.2 1.4 6 0',
+  table: 'M4 4.5h16v15H4zM4 10h16M10 10v9.5',
+  message: 'M4 5h16v12h-8l-4 3v-3H4zM8.5 9.5h7M8.5 12.8h4',
+  auto: 'M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16M12 4v16M12 9.5h7M12 14.5h7',
+  sun: 'M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4',
+  moon: 'M19.5 14.2A8 8 0 1 1 9.8 4.5a6.5 6.5 0 0 0 9.7 9.7',
+  copy: 'M9 9h10v11H9zM15 5H5v11',
+  power: 'M12 4v8M7.5 6.8a7.5 7.5 0 1 0 9 0',
+  digits: 'M4 7h16v10H4zM8.2 12h.01M12 12h.01M15.8 12h.01',
+  calendar: 'M5 6h14v14H5zM5 10.5h14M9 4v3.5M15 4v3.5',
+  out: 'M12 15V5M8 9l4-4 4 4M5 19h14',
   other: 'M12 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14M12 9.5v5M9.5 12h5',
 };
 for (const name in ICONS) ICONS[name] = soften(ICONS[name]);
 export const icon = (name) => h('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, h('path', { d: PATHS[name] || ICONS[name] || ICONS.other }));
+
+/** An iPhone switch. It moves only once the setting really changed and the page is drawn anew. */
+export const switchRow = (pic, label, small, checked, onclick) => h('label', { class: 'switch-row' }, icon(pic), h('span', { class: 'grow' }, label, small && h('small', null, small)),
+  h('input', { type: 'checkbox', role: 'switch', 'aria-label': label, checked, onclick: (e) => { e.preventDefault(); onclick(e); } }));
 
 /* ---------- focus ---------- */
 const nameFor = (el) => el.getAttribute('aria-label') || el.textContent;

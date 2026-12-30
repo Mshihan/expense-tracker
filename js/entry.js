@@ -16,7 +16,7 @@ export function attempt(op) {
 
 /** Says what was saved, or in the demo that nothing was. */
 export function saved(text, ...actions) {
-  if (isDemo()) toast('Demo only, not saved', { label: 'Connect', run: () => { location.hash = 'settings'; } });
+  if (isDemo()) toast('Demo only, not saved', { label: 'Connect', run: () => { location.hash = 'settings/sheet'; } });
   else toast(text, ...actions);
 }
 
