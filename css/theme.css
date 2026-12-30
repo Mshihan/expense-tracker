@@ -56,4 +56,5 @@
 .cat-slate { --c: light-dark(#5b6478, #8d98b5); }
 .cat-income, .cat-other { --c: var(--soft); }
 .c-day { --c: var(--day); }
-.c-in, .c-committed { --c: color-mix(in oklab, var(--ink) 38%, var(--bg)); }
+.cat-left { --c: var(--ink); }
+.c-committed { --c: color-mix(in oklab, var(--ink) 38%, var(--bg)); }

@@ -88,15 +88,24 @@ export function openSheet(title, build, { className = '', onClose } = {}) {
   head.addEventListener('pointerup', drop);
   head.addEventListener('pointercancel', () => { from = null; dialog.classList.remove('dragging'); dialog.style.transform = ''; });
 
-  // iOS lays the keyboard over fixed content, so lift the sheet by the keyboard's height.
+  // iOS lays the keyboard over fixed content, so lift the sheet to just above it. Measured, not calculated: with the keyboard
+  // open, an installed app puts "bottom: 0" higher than the screen's height says. And only while a field is being typed in:
+  // iOS can go on reporting a keyboard that has closed.
   const vv = window.visualViewport;
+  let lift = 0;
   const onKeyboard = () => {
-    // Safari may scroll the page for the keyboard and still count that scroll in offsetTop, so take it off.
-    dialog.style.setProperty('--kb', `${Math.max(0, innerHeight - vv.height - (vv.pageTop - scrollY))}px`);
-    dialog.style.setProperty('--vh', `${vv.height}px`);
+    const typing = dialog.contains(document.activeElement) && document.activeElement.matches('input:not([type=date]), textarea');
+    const { bottom } = dialog.getBoundingClientRect(), slide = new DOMMatrix(getComputedStyle(dialog).transform).m42;
+    // Safari may scroll the page for the keyboard and still count that scroll in offsetTop, so pageTop - scrollY.
+    lift = typing ? Math.max(0, lift + bottom - slide - (vv.pageTop - scrollY + vv.height)) : 0;
+    dialog.style.setProperty('--kb', `${lift}px`);
+    dialog.style.setProperty('--vh', typing ? `${vv.height}px` : '100dvh');
   };
   const stopKeyboard = () => { vv?.removeEventListener('resize', onKeyboard); vv?.removeEventListener('scroll', onKeyboard); };
-  if (vv) { vv.addEventListener('resize', onKeyboard); vv.addEventListener('scroll', onKeyboard); onKeyboard(); }
+  if (vv) {
+    vv.addEventListener('resize', onKeyboard); vv.addEventListener('scroll', onKeyboard);
+    dialog.addEventListener('focusin', onKeyboard); dialog.addEventListener('focusout', onKeyboard);
+  }
 
   document.body.append(dialog);
   dialog.showModal();

@@ -155,11 +155,14 @@ export function dateFit(months, month, date, today) {
 export function breakdown(month, scope = 'day') {
   const t = totals(month);
   const rows = month.categories
-    .filter((c) => c.key !== 'income' && t[c.key] > 0 && (scope === 'all' || isDayKey(c.key)))
+    .filter((c) => c.key !== 'income' && t[c.key] > 0 && (scope !== 'day' || isDayKey(c.key)))
     // Two columns can share a key (e.g. "Medical" and "Extra needs"): one row per key.
     .filter((c, i, all) => all.findIndex((x) => x.key === c.key) === i)
     .map((c) => ({ key: c.key, label: c.label, amount: t[c.key] }))
     .sort((a, b) => b.amount - a.amount);
+  // 'money' is everything that came in: where it went, and what is still there.
+  const left = scope === 'money' ? round2((t.income || 0) - sum(rows)) : 0;
+  if (left > 0) rows.push({ key: 'left', label: 'Money left', amount: left });
   const total = sum(rows);
   return { total, rows: rows.map((r) => ({ ...r, share: r.amount / total })) };
 }

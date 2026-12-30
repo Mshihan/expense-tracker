@@ -14,7 +14,7 @@ const known = (table, name) => (Object.hasOwn(table, name ?? '') ? name : undefi
 export const activityId = (activity) => `a:${norm(activity).slice(0, 80)}`;
 export const colorOf = (key) => known(COLORS, S.looks()[`c:${key}`]?.color) || known(COLORS, key) || 'other';
 /** CSS class that sets --c to the category's colour. */
-export const catClass = (key) => `cat-${colorOf(key)}`;
+export const catClass = (key) => (key === 'left' ? 'cat-left' : `cat-${colorOf(key)}`); // 'left' is the money left in the ring
 export const catIcon = (key) => known(PATHS, S.looks()[`c:${key}`]?.icon) || known(PATHS, key) || 'other';
 export const activityIcon = (activity, key) => known(PATHS, S.looks()[activityId(activity)]?.icon) || guessIcon(activity) || catIcon(key);
 export const mark = (name, color) => h('span', { class: `mark cat-${color}` }, icon(name));

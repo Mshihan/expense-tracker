@@ -4,13 +4,13 @@ import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, a
 import * as C from './calc.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
-import { cycleStrip, ring, heatmap, splitBar, meter, monthColumns } from './charts.js';
+import { ring, heatmap, meter, monthColumns } from './charts.js';
 import { openEntry, deleteEntry, saved } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
-export const ui = { monthId: null, day: null, ringScope: 'day', query: '', filter: null, guide: false };
+export const ui = { monthId: null, day: null, ringScope: 'money', query: '', filter: null, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
@@ -146,7 +146,7 @@ const whole = (n) => C.fmtRs(Math.round(n));
 
 function whyNothing(s) {
   if (s.spendable === s.planLeft) return s.planLeft < 0 ? `the day-to-day plan is ${whole(-s.planLeft)} over.` : 'the day-to-day plan is used up.';
-  if (s.toPay) return `${whole(s.toPay)} of bills, ${s.left > 0 ? `${whole(s.left)} left` : 'no money left'}.`;
+  if (s.toPay) return 'the bills need more than what is left.';
   return 'the money for this month is used up.';
 }
 
@@ -154,7 +154,7 @@ export function home() {
   const all = S.months(), m = current(all);
   if (!m) return emptyState();
   const today = C.todayStr();
-  const s = C.summary(m, today), cyc = C.cycle(m, today);
+  const s = C.summary(m, today), free = C.round2(s.left - s.toPay);
   const running = s.daysLeft > 0;
   const catLabel = (key) => m.categories.find((c) => c.key === key)?.label || key;
 
@@ -163,48 +163,43 @@ export function home() {
     : `Nothing free to spend: ${whyNothing(s)}`;
   const byPlan = s.spendable === s.planLeft;
 
+  const show = (filter) => () => { ui.filter = filter; go('activity'); };
+  const fact = (label, value, onclick) => h(onclick ? 'button' : 'div', { class: 'fact', onclick }, h('span', null, label), h('strong', null, whole(value)));
   const slab = h('header', { class: 'slab hero' },
     h('div', { class: 'slab-top' }, monthNav(all, m), settingsButton()),
     h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
     h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : running ? 'left this month' : 'left over'), syncBadge()),
-    cycleStrip(cyc, running ? s.perDay : 0, today),
+    h('div', { class: 'facts' },
+      fact('Money in', s.income, show('income')),
+      fact('Money out', s.out, show(null)),
+      fact(s.unpaid.length ? `${plural(s.unpaid.length, 'bill')} to pay` : 'No bills to pay', s.toPay, () => go('plan')),
+      fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free))),
     h('p', { class: 'allowance' }, allowance),
     running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? `Left in your plan for ${s.tracked.map(catLabel).join(', ')}` : 'What is left after the bills still to pay'),
-    s.toPay > 0 && h('button', { class: 'hero-link', onclick: () => go('plan') }, `${whole(s.toPay)} still to pay, ${plural(s.unpaid.length, 'bill')}`, icon('next')),
-    running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')),
-    cyc.outside > 0 && h('p', { class: 'basis' }, `Bars leave out ${plural(cyc.outside, 'entry', 'entries')} dated far from this month`));
+    running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')));
 
-  const full = Math.max(s.income, s.out, 1);
-  const flow = section('In and out',
-    h('div', { class: 'flow' },
-      h('div', { class: 'flow-row' }, h('span', null, 'In'), h('span', { class: 'num' }, C.fmtRs(s.income))),
-      splitBar([{ cls: 'c-in', amount: s.income }], full),
-      h('div', { class: 'flow-row' }, h('span', null, 'Out'), h('span', { class: 'num' }, C.fmtRs(s.out))),
-      splitBar([{ cls: 'c-day', amount: s.day }, { cls: 'cat-debts', amount: s.debts }, { cls: 'cat-saving', amount: s.saving }], full),
-      h('ul', { class: 'legend3' }, [['c-day', 'Day to day', s.day], ['cat-debts', 'Debts & bills', s.debts], ['cat-saving', 'Savings', s.saving]]
-        .map(([cls, label, v]) => h('li', { class: cls }, h('i'), label, h('b', { class: 'num' }, C.fmtRs(v)))))));
+  const scope = ui.ringScope, parts = C.breakdown(m, scope);
+  const middle = scope === 'money' && s.left > 0 ? [s.left, 'left'] : [parts.total, scope === 'day' ? 'day to day' : 'all out'];
+  const where = section('Where your money is',
+    seg('Show', [['money', 'My money'], ['day', 'Day to day'], ['all', 'All spending']], scope, (v) => { ui.ringScope = v; redraw(); }),
+    parts.rows.length ? h('div', { class: 'ring-wrap' }, ring(parts.rows, ...middle),
+      h('ul', { class: 'legend' }, parts.rows.map((r) => {
+        const line = [h('i'), h('span', { class: 'clip' }, r.label), h('b', { class: 'num' }, C.fmtShort(r.amount))];
+        return h('li', null, r.key === 'left' ? h('div', { class: catClass(r.key) }, line)
+          : h('button', { class: catClass(r.key), 'aria-label': `${r.label}, ${C.fmtRs(r.amount)}. Show entries`, onclick: show(r.key) }, line));
+      })))
+      : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.'));
 
-  const parts = C.breakdown(m, ui.ringScope);
-  const where = section('Where it went',
-    seg('Show', [['day', 'Day to day'], ['all', 'Everything']], ui.ringScope, (v) => { ui.ringScope = v; redraw(); }),
-    parts.rows.length ? h('div', { class: 'ring-wrap' }, ring(parts.rows, parts.total, ui.ringScope === 'day' ? 'day to day' : 'all out'),
-      h('ul', { class: 'legend' }, parts.rows.map((r) => h('li', null, h('button', { class: catClass(r.key), 'aria-label': `${r.label}, ${C.fmtRs(r.amount)}. Show entries`, onclick: () => { ui.filter = r.key; go('activity'); } },
-        h('i'), h('span', { class: 'clip' }, r.label), h('b', { class: 'num' }, C.fmtShort(r.amount)))))))
-      : h('p', { class: 'empty' }, 'No spending yet.'));
-
-  const picked = ui.day && m.entries.filter((e) => e.date === ui.day && C.isDayKey(e.key));
-  const heat = section('Day by day', heatmap(cyc, today, ui.day, (d) => { ui.day = ui.day === d ? null : d; redraw(); }),
-    ui.day ? h('div', { class: 'list' }, h('p', { class: 'soft' }, `${C.dayTitle(ui.day, today)}: ${whole(C.sum(picked))} day to day`), picked.map((e) => entryRow(e, m)))
-      : h('p', { class: 'scale soft' }, 'Less', [1, 2, 3, 4, 5].map((n) => h('i', { class: `heat-${n}` })), 'More'),
-    cyc.outside > 0 && h('p', { class: 'soft' }, `${plural(cyc.outside, 'entry has a date', 'entries have dates')} far from this month, so not shown here. The totals include them. Check the dates in Activity.`));
+  const limits = m.plan.filter((p) => p.tracks);
+  const budgets = limits.length > 0 && section('Budgets', limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan'))));
 
   const pay = s.unpaid.length > 0 && section('Still to pay',
-    h('div', { class: 'list' }, s.unpaid.slice(0, 4).map((p) => h('button', { class: 'row slim', onclick: () => go('plan') }, h('span', { class: 'grow clip' }, p.label), h('span', { class: 'num' }, C.fmtRs(p.remaining)))),
+    h('div', { class: 'list' }, s.unpaid.slice(0, 4).map((p) => h('button', { class: 'row', onclick: () => go('plan') }, activityMark(p.label, billKey(m)), h('span', { class: 'grow clip' }, p.label), h('span', { class: 'num' }, C.fmtRs(p.remaining)))),
       h('button', { class: 'row slim total', onclick: () => go('plan') }, h('span', { class: 'grow' }, s.unpaid.length > 4 ? `All ${s.unpaid.length} in the plan` : 'Total'), h('span', { class: 'num' }, C.fmtRs(s.toPay)))));
 
-  const latest = C.groupByDay(m.entries.filter(cyc.near)) // a mistyped year must not stay on top forever
+  const latest = C.groupByDay(m.entries.filter(C.cycle(m, today).near)) // a mistyped year must not stay on top forever
     .flatMap((g) => g.entries).slice(0, 5);
-  return [slab, h('div', { class: 'body' }, notices(all, m), bankList(all, m), pay, where, flow, heat,
+  return [slab, h('div', { class: 'body' }, notices(all, m), bankList(all, m), where, pay, budgets,
     section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'text-btn', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
       : h('p', { class: 'empty' }, 'Nothing logged yet. Tap + to add the first entry.')))];
 }
@@ -260,12 +255,18 @@ export function insights() {
     const word = !prev ? '' : diff === 0 ? 'same as before' : `${C.fmtShort(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`;
     return h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, r.label), h('small', null, word), h('span', { class: 'num' }, C.fmtRs(r.now))), max && meter(catClass(r.key), r.now, max, prev && r.before));
   };
+  const cyc = C.cycle(m, today), picked = ui.day && m.entries.filter((e) => e.date === ui.day && C.isDayKey(e.key));
+  const heat = section('Day by day', heatmap(cyc, today, ui.day, (d) => { ui.day = ui.day === d ? null : d; redraw(); }),
+    ui.day ? h('div', { class: 'list' }, h('p', { class: 'soft' }, `${C.dayTitle(ui.day, today)}: ${whole(C.sum(picked))} day to day`), picked.map((e) => entryRow(e, m)))
+      : h('p', { class: 'scale soft' }, 'Less', [1, 2, 3, 4, 5].map((n) => h('i', { class: `heat-${n}` })), 'More'),
+    cyc.outside > 0 && h('p', { class: 'soft' }, `${plural(cyc.outside, 'entry has a date', 'entries have dates')} far from this month, so not shown here. The totals include them. Check the dates in Activity.`));
   return [head('Insights', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'tiles' },
       tile('Daily average', whole(p.average), before ? `${whole(before)} in ${C.monthName(prev.year, prev.month)}` : 'day to day'),
       tile('Highest day', p.top ? whole(p.top.spent) : 'None yet', p.top ? C.fmtDate(p.top.date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''),
       tile('Top category', top ? top.label : 'None yet', top ? `${Math.round(top.share * 100)}% of day to day` : ''),
       tile('Debts & bills', C.fmtRs(s.debts), s.out ? `${Math.round((s.debts / s.out) * 100)}% of all money out` : '')),
+    heat,
     section('Spending by month', h('p', { class: 'soft key-line' }, h('span', { class: 'c-day' }, h('i'), 'Day to day'), h('span', { class: 'c-committed' }, h('i'), 'Debts, bills and savings')),
       monthColumns(recent, m.id, setMonth)),
     section(prev ? `Compared with ${C.monthName(prev.year, prev.month)}` : 'By category',
@@ -279,6 +280,9 @@ export function insights() {
 
 /* ---------- plan ---------- */
 /** The category whose colour a bill has. */
+const budgetRow = (p, label, onclick) => h('button', { class: 'budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
+  h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
+    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`)));
 const billKey = (m) => (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
 
 /** Asks, then deletes a bill or budget. `after` runs once it is gone. */
@@ -403,8 +407,7 @@ export function plan() {
         add('Add a bill', 'bill'))),
     section('Budgets',
       !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
-      tracked.map((p) => swipeRow(h('button', { class: 'budget', 'aria-label': `Change the ${p.label} budget`, onclick: () => planSheet(m, 'budget', p) }, mark(catIcon(p.tracks), colorOf(p.tracks)), h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
-        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`))), () => deletePlan(m, p))),
+      tracked.map((p) => swipeRow(budgetRow(p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p))),
       canBudget && add('Add a budget', 'budget')))];
 }
 
