@@ -325,16 +325,20 @@ function make() {
     pour ||= spillPainter(over);
     pour?.(spill.bits, eye, w, t, time - lastPour);
     damp -= time - lastPour; lastPour = time;
+    if (damp <= 0) over.hidden = true; // here, since nothing may run after this
   }
   over.hidden = true;
   over.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pour = null; });
   let paint = null, level = heightOf(1), falling = 0, target = level, last = 0, owed = 0, time = 0, spare = SPARE, frame = 0, seen = true, skip = false;
-  const start = () => { if (!frame && canvas.isConnected && seen && !document.hidden) { last = 0; frame = requestAnimationFrame(tick); } };
+  // Scrolled out of view the glass rests, but what was spilled still runs down and dries: it may be on screen.
+  const runs = () => canvas.isConnected && !document.hidden && (seen || damp > 0 || spill.bits.length > 0);
+  const start = () => { if (!frame && runs()) { last = 0; frame = requestAnimationFrame(tick); } };
   function show() {
     const box = canvas.clientWidth, dense = Math.min(3, devicePixelRatio || 1);
     if (!box) return;
     const wide = Math.round(box * dense), tall = Math.round(canvas.clientHeight * dense);
     if (canvas.width !== wide || canvas.height !== tall) { canvas.width = wide; canvas.height = tall; }
+    if (!seen) { showSpill(); return; }
     paint ||= painter(canvas);
     const shelf = holder.parentNode, side = (shelf.offsetWidth - canvas.offsetLeft - box / 2 - 21) / (canvas.clientHeight * 0.315); // the right end of the shelf beside the glass, in radii
     paint?.(FOOT + body.mean(), waves, body, time, side);
@@ -342,7 +346,7 @@ function make() {
   }
   function tick(now) {
     frame = 0;
-    if (!canvas.isConnected || !seen || document.hidden) return;
+    if (!runs()) return;
     if (still.matches) { level = target; show(); return; }
     const busy = Math.abs(target - level) > 0.004 || body.stirred > 0.05 || damp > 0;
     owed = Math.min(0.05, owed + (last ? (now - last) / 1000 : STEP));
@@ -356,7 +360,7 @@ function make() {
       pull.x += (pull.toX - pull.x) * 0.25; pull.z += (pull.toZ - pull.z) * 0.25; pull.tilt += (pull.toX - pull.tilt) * 0.06;
       const down = downOf(pull.tilt);
       // Some of it runs over, not all: each time the glass is held straight there is water to spill again. Not while it drains at the start.
-      const gone = body.step(pull.x + 0.008 * Math.sin(time * 2.1) + stir * 0.10 * Math.sin(time * 5.2), pull.z + 0.006 * Math.cos(time * 1.7) + stir * 0.07 * Math.cos(time * 4.6), down, time > 2.5 && spare > 0);
+      const gone = body.step(pull.x + 0.008 * Math.sin(time * 2.1) + stir * 0.10 * Math.sin(time * 5.2), pull.z + 0.006 * Math.cos(time * 1.7) + stir * 0.07 * Math.cos(time * 4.6), down, seen && time > 2.5 && spare > 0);
       if (gone.much > 0 && !box) { over.hidden = false; measure(); }
       if (gone.much > 0 || spill.bits.length) spill.step(gone, pull.x, pull.z, down, TALL, STEP);
       spare = gone.much > 1e-6 ? spare - gone.much : Math.abs(pull.tilt) < 0.3 ? Math.min(SPARE, spare + 0.4 * STEP) : spare;
