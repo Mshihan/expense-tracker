@@ -901,7 +901,7 @@ function quickPage() {
       step('Add six Text fields:', fields(['action', 'quickAdd'], ['key', 'paste the key'], ['amount', 'the first answer'], ['text', 'the second answer'], ['type', 'Chosen Item'], ['date', 'the When? answer']), h('div', null, copy('Key', S.state.bank.quick))),
       step('Add the action Show Notification, and put Contents of URL in it. It tells you what was saved.'),
       step('In iPhone Settings, open Accessibility, Touch, Back Tap. Choose Double Tap, then your shortcut.')))),
-    note('It goes into the month the app opens on, or the month of an earlier date. Same as last time picks the type you last used for that name, or Everyday for a new one.')];
+    note('It goes into the month the app opens on, or the month of an earlier date. Same as last time picks the type you last used for that name, or Everyday for a new one. If no message comes, just try again: the same entry within 15 minutes is added once.')];
 }
 function remindersPage() {
   const { remind } = S.state;
