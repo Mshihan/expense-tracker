@@ -46,6 +46,13 @@ export const PICKS = [
   ['paw', 'Pet', 'pet cat dog vet', 'M12 12c-2.5 0-5 3-5 5.2 0 1.8 1.5 2.3 2.7 2.3.9 0 1.4-.5 2.3-.5s1.4.5 2.3.5c1.2 0 2.7-.5 2.7-2.3 0-2.2-2.5-5.2-5-5.2M5.5 10v1.5M9.5 5.5v2M14.5 5.5v2M18.5 10v1.5'],
   ['star', 'Star', '', 'M12 4l2.4 5.2 5.6.6-4.2 3.8 1.2 5.6-5-2.9-5 2.9 1.2-5.6L4 9.8l5.6-.6z'],
 ];
+/** The same icons as emoji, for places that show only text, such as a list in Shortcuts. */
+export const EMOJI = {
+  income: '💰', expenses: '🛍️', debts: '🧾', saving: '🌱', needs: '❤️', leisure: '🎟️', vehicle: '🚗', sport: '⚽', petrol: '⛽', water: '💧', cart: '🛒',
+  food: '🍽️', bread: '🍞', cup: '☕', drink: '🥤', ice: '🍦', fruit: '🍎', bike: '🛵', bus: '🚌', plane: '✈️', tool: '🔨', house: '🏠',
+  bolt: '⚡', wifi: '📶', phone: '📱', laptop: '💻', tv: '📺', bank: '🏦', card: '💳', cash: '💵', swap: '↔️', shirt: '👕', scissors: '✂️',
+  medical: '💊', gym: '🏋️', book: '📚', gift: '🎁', toy: '🧸', game: '🎮', film: '🎬', music: '🎵', people: '👪', paw: '🐾', star: '⭐',
+};
 /** Rounds every corner between two straight lines, so all icons are as soft as the rest of the app. Curves stay as drawn. */
 export function soften(path, most = 2.2) {
   const parts = [];

@@ -1,6 +1,6 @@
 // Which icon and colour things have: what the user chose, else what the name suggests, else the category's own.
 import { h, icon, openSheet } from './dom.js';
-import { PICKS, PATHS, guessIcon } from './icons.js';
+import { EMOJI, PICKS, PATHS, guessIcon } from './icons.js';
 import { incomesOf, norm } from './calc.js';
 import * as S from './store.js';
 
@@ -20,6 +20,7 @@ export const colorOf = (key) => (key === 'income' ? 'income' : known(COLORS, S.l
 /** CSS class that sets --c to the category's colour. */
 export const catClass = (key) => (key === 'left' ? 'cat-left' : `cat-${colorOf(key)}`); // 'left' is the money left in the ring
 export const catIcon = (key) => known(PATHS, S.looks()[`c:${key}`]?.icon) || known(PATHS, key) || 'other';
+export const catEmoji = (key) => EMOJI[catIcon(key)] || '🏷️';
 export const activityIcon = (activity, key) => known(PATHS, S.looks()[activityId(activity)]?.icon) || guessIcon(activity) || catIcon(key);
 export const mark = (name, color) => h('span', { class: `mark cat-${color}` }, icon(name));
 export const activityMark = (activity, key) => mark(activityIcon(activity, key), colorOf(key));

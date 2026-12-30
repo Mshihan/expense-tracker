@@ -1,6 +1,6 @@
 // Each screen is a function that returns fresh nodes from the current state.
 import { h, icon, bin, openBubble, openSheet, confirmDelete, swipeRow, switchRow, toast, turning } from './dom.js';
-import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, expected, incomeId, lookOf, pickIcon } from './look.js';
+import { catEmoji, COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, expected, incomeId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
 import { lockSettings, lockState } from './lock.js';
 import * as S from './store.js';
@@ -884,7 +884,7 @@ function bankPage(close) {
 function quickPage() {
   const step = (...text) => h('li', null, ...text);
   const month = C.launchMonth(S.months(), C.todayStr());
-  const types = ['Same as last time', ...(month?.categories || []).map((c) => c.label)].join('\n');
+  const types = ['🔁 Same as last time', ...(month?.categories || []).map((c) => `${catEmoji(c.key)} ${c.label}`)].join('\n');
   return [note('Tap the back of your iPhone twice, answer four short questions, and it is in your sheet. Nothing has to open.'),
     section('Set it up once', card(h('ol', { class: 'steps' },
       step('In Shortcuts, tap +. Add the action Ask for Input. Choose Number, and type How much?'),
