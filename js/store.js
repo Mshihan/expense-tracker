@@ -275,20 +275,20 @@ export async function planWrite(action, monthId, item, payload) {
 
 export async function connect(code) {
   const next = parseCode(code);
-  const res = await call(next, { action: 'sync' });
+  // Asks for no months, so the answer comes in seconds; the months follow while the app is already open.
+  const res = await call(next, { action: 'sync', ids: [] });
   if (!res.ok) {
     throw new Error(res.code === 'AUTH' ? 'The sheet did not accept this code. It may have been reset, so copy a new one from the sheet menu.' : res.message || 'Could not connect.');
   }
+  const known = isDemo() ? [] : state.months;
   save('conn', next);
-  state.lastSync = Date.now();
-  save('lastSync', state.lastSync);
   pull();
   Object.assign(state, { conn: next, needsAuth: false, net: 'idle', netMessage: '' });
   setBank(bankOf(res), []);
   looksRefused = false;
   putLooks(res.looks || {}, {});
-  commit({ ...state, ...Q.relink({ months: res.months, queue: state.queue }) });
-  if (state.queue.length) sync({ refresh: false });
+  commit({ ...state, months: known });
+  sync();
 }
 
 export function disconnect() {

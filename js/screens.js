@@ -3,7 +3,7 @@ import { h, icon, openSheet, confirmDelete, swipeRow, toast } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, pickIcon } from './look.js';
 import * as C from './calc.js';
 import * as S from './store.js';
-import { liveTarget, REJECTED } from './queue.js';
+import { liveTarget, stuckAdd, REJECTED } from './queue.js';
 import { cycleStrip, ring, heatmap, splitBar, meter, monthColumns } from './charts.js';
 import { openEntry, deleteEntry, saved } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
@@ -420,6 +420,17 @@ function describe(op) {
 }
 
 function failedRow(op) {
+  const discard = () => h('button', { class: 'btn small quiet', onclick: () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard') }, 'Discard');
+  const all = S.months(), { noTab, savedIn } = op.action === 'add' ? stuckAdd(all, op) : { noTab: !all.some((m) => m.id === op.monthId) };
+  if (op.action === 'add' && savedIn && op.failed.code !== 'SERVER') {
+    return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, `The same entry is already in ${C.monthLabel(savedIn)}, so you can discard this one.`), h('div', { class: 'pair' }, discard()));
+  }
+  if (noTab && all.length) {
+    const to = C.launchMonth(all, C.todayStr()), { date, activity: name, key, amount } = op;
+    const move = op.action === 'add' && to.categories.some((c) => c.key === key);
+    return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, 'The month tab it was for is no longer in your sheet.'), h('div', { class: 'pair' }, discard(),
+      move && h('button', { class: 'btn small', onclick: () => { S.discardOp(op); S.write({ action: 'add', monthId: to.id, date, activity: name, key, amount }); toast(`Adding it to ${C.monthLabel(to)}`); } }, `Add to ${C.monthName(to.year, to.month)}`)));
+  }
   const live = op.snap && liveTarget(S.state, op);
   const gone = op.snap && !live;
   const reason = op.failed.code !== 'CONFLICT' ? op.failed.message
@@ -427,7 +438,7 @@ function failedRow(op) {
   const editable = op.action === 'add' && REJECTED.includes(op.failed.code);
   return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, reason),
     h('div', { class: 'pair' },
-      h('button', { class: 'btn small quiet', onclick: () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard') }, 'Discard'),
+      discard(),
       editable && h('button', { class: 'btn small quiet', onclick: () => openEntry({ id: op.tmp, date: op.date, activity: op.activity, key: op.key, amount: op.amount, rejected: true }, op.monthId) }, 'Edit'),
       gone && op.action === 'update' ? h('button', { class: 'btn small', onclick: () => { const { date, activity: a, key, amount } = op; S.discardOp(op); S.write({ action: 'add', monthId: op.monthId, date, activity: a, key, amount }); } }, 'Add as new')
         : !(gone && op.action === 'remove') && h('button', { class: 'btn small', onclick: () => S.retryOp(op) }, op.failed.code === 'CONFLICT' ? 'Apply anyway' : 'Retry')));

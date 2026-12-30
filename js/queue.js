@@ -139,6 +139,12 @@ export function liveTarget(state, op) {
     || entries.find((e) => e.id === op.id && same({ ...e, date: op.snap.date }, op.snap));
 }
 
+/** Why an add that was refused cannot simply be tried again: its month tab is gone, or the sheet already has the entry. */
+export function stuckAdd(months, op) {
+  const alike = (e) => e.key === op.key && e.activity.trim().toLowerCase() === op.activity.trim().toLowerCase() && round2(e.amount) === round2(op.amount) && e.date === op.date;
+  return { noTab: !months.some((m) => m.id === op.monthId), savedIn: months.find((m) => m.entries.some((e) => !e.pending && alike(e))) };
+}
+
 /** Retry after the user agreed. A clearly rejected write gets a new opId; an unclear one (SERVER) keeps it. */
 export function retry(state, op, newId) {
   const patch = { failed: undefined };
