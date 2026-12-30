@@ -78,7 +78,7 @@ export function setRemind(remind) {
 }
 /** A request that is neither queued nor about a month. Never throws. */
 export const ask = (action, payload) => call(state.conn, { action, ...payload });
-const bankOf = (res) => ({ key: res.bankKey || '', items: res.bank || [] }); // an older script sends neither
+const bankOf = (res) => ({ key: res.bankKey || '', quick: res.quickKey || '', items: res.bank || [] }); // an older script sends neither
 
 export const isDemo = () => !state.conn;
 export const failedOps = () => state.queue.filter((op) => op.failed);

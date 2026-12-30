@@ -77,7 +77,7 @@ let hiddenAt = 0, dayShown = new Date().getDate();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (new Date().getDate() !== dayShown) { dayShown = new Date().getDate(); draw(); noteBills(); }
-  if (Date.now() - hiddenAt > 60000) store.sync(); else store.sync({ refresh: false });
+  if (Date.now() - hiddenAt > 10000) store.sync(); else store.sync({ refresh: false });
   navigator.serviceWorker?.controller?.postMessage('check');
 });
 

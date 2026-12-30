@@ -867,6 +867,8 @@ function sheetPage(close) {
     list(h('button', { class: 'more danger', onclick: () => disconnect(close) }, icon('power'), 'Disconnect this phone'))];
 }
 /** How to let the iPhone pass bank texts on. The key can only add messages. */
+/** The JSON fields a shortcut sends, as they are typed there. */
+const fields = (...rows) => h('div', { class: 'fields' }, rows.map(([name, value]) => [h('b', null, name), h('span', null, value)]));
 function bankPage(close) {
   const step = (...text) => h('li', null, ...text), n = S.bankWaiting().length;
   return [note('Your iPhone can pass on each bank text, and Home then suggests the entry. Passcodes are never kept.'),
@@ -876,17 +878,21 @@ function bankPage(close) {
       step('In Message Contains, type LKR. That covers every bank that writes it. Choose Run Immediately, then Next.'),
       step('Choose New Blank Automation and add the action Get Contents of URL. Paste the address as the URL.', h('div', null, copy('Address', S.state.conn.u))),
       step('Open its details. Set Method to POST and Request Body to JSON.'),
-      step('Add three Text fields. action: bankText. key: paste the key. text: choose the variable Shortcut Input.', h('div', null, copy('Key', S.state.bank.key))),
+      step('Add three Text fields:', fields(['action', 'bankText'], ['key', 'paste the key'], ['text', 'the variable Shortcut Input']), h('div', null, copy('Key', S.state.bank.key))),
       step('Tap Done. The play button has no message to send, so it always says so: wait for a real text.'))))];
 }
 function quickPage() {
-  const address = new URL('#add', location.href.split('#')[0]).href, step = (...text) => h('li', null, ...text);
-  return [note('Add an entry by tapping the back of your iPhone twice.'),
+  const step = (...text) => h('li', null, ...text);
+  return [note('Tap the back of your iPhone twice, type the amount and what it was for, and it is in your sheet. Nothing has to open.'),
     section('Set it up once', card(h('ol', { class: 'steps' },
-      step('Copy the address.', h('div', null, copy('Address', address))),
-      step('In Shortcuts, make a new shortcut with the action Open URLs, and paste the address.'),
+      step('In Shortcuts, tap +. Add the action Ask for Input. Choose Number, and type How much?'),
+      step('Add Ask for Input again. Keep Text, and type What for?'),
+      step('Add the action Get Contents of URL. Paste the address as the URL.', h('div', null, copy('Address', S.state.conn.u))),
+      step('Open its details. Set Method to POST and Request Body to JSON.'),
+      step('Add four Text fields:', fields(['action', 'quickAdd'], ['key', 'paste the key'], ['amount', 'the first answer'], ['text', 'the second answer']), h('div', null, copy('Key', S.state.bank.quick))),
+      step('Add the action Show Notification, and put Contents of URL in it. It tells you what was saved.'),
       step('In iPhone Settings, open Accessibility, Touch, Back Tap. Choose Double Tap, then your shortcut.')))),
-    note('iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.')];
+    note('It goes into the month the app opens on, under the category you last used for that name. A new name goes under Everyday.')];
 }
 function remindersPage() {
   const { remind } = S.state;
@@ -903,7 +909,7 @@ function remindersPage() {
     remind && list(h('button', { class: 'more', onclick: act(() => setHour(remind.hour), 'Sent. It arrives in a few seconds.') }, icon('bell'), 'Send a test'))];
 }
 const PAGES = { sheet: ['Google Sheet', sheetPage], bank: ['Bank messages', bankPage], reminders: ['Reminders', remindersPage], lock: ['Lock', (close, draw) => lockSettings(() => { draw(); redraw(); })], quick: ['Quick add', quickPage] };
-const offered = (id) => Object.hasOwn(PAGES, id) && (id === 'bank' ? !S.isDemo() && Boolean(S.state.bank.key) : id !== 'reminders' || !S.isDemo());
+const offered = (id) => Object.hasOwn(PAGES, id) && (id === 'bank' ? !S.isDemo() && Boolean(S.state.bank.key) : id === 'quick' ? !S.isDemo() && Boolean(S.state.bank.quick) : id !== 'reminders' || !S.isDemo());
 
 /** Opens one topic of Settings as a sheet, which follows every change until it is closed. */
 export function openSetting(id) {
