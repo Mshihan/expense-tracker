@@ -5,7 +5,7 @@ import * as C from './calc.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
 import { ring, heatmap, meter, monthColumns } from './charts.js';
-import { openEntry, deleteEntry, saved } from './entry.js';
+import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
 
@@ -386,14 +386,40 @@ export function plan() {
   if (!m) return emptyState();
   const tracked = m.plan.filter((r) => r.tracks), fixed = m.plan.filter((r) => !r.tracks);
   const s = C.summary(m, C.todayStr());
+  const key = billKey(m), where = C.monthName(m.year, m.month);
+  const setPaid = (p, paid) => {
+    try { S.setPaid(m.id, p, paid); return true; } catch { toast('Not saved: this phone has no storage left for the app.'); return false; }
+  };
+  // Money that paid a bill has left, so the month gets an entry for it too.
+  const pay = (p, amount) => {
+    const today = C.todayStr(), end = C.monthEnd(m);
+    const entry = { date: today < end ? today : end, activity: p.label.trim().slice(0, 80), key, amount };
+    const id = amount > 0 && attempt({ action: 'add', monthId: m.id, ...entry });
+    if (amount > 0 && !id) return;
+    const takeBack = () => id && attempt({ action: 'remove', monthId: m.id, id, snap: entry });
+    if (!setPaid(p, true)) { takeBack(); return; }
+    saved(id ? `Paid. ${C.fmtRs(amount)} added to ${where}` : `Paid. Already in ${where}`, { label: 'Undo', run: () => { if (setPaid(p, false)) takeBack(); } });
+  };
+  const unpay = (p) => {
+    const { same, alike } = C.billLogged(m, p, key), entry = same.findLast((e) => e.amount === p.amount);
+    if (!entry) { if (setPaid(p, false)) saved(same.length + alike.length ? `Marked as not paid. What you logged stays in ${where}` : 'Marked as not paid'); return; }
+    const { id, date, activity, amount } = entry, snap = { date, activity, key, amount };
+    confirmDelete(`${p.label} is not paid?`, `Its entry in ${where}, ${C.fmtRs(amount)} on ${C.fmtDate(date)}, is deleted too.`, () => {
+      if (!attempt({ action: 'remove', monthId: m.id, id, snap })) return 'Not saved: this phone has no storage left for the app.';
+      setPaid(p, false);
+      return () => saved('Marked as not paid, entry deleted', { label: 'Undo', run: () => { if (attempt({ action: 'add', monthId: m.id, ...snap })) setPaid(p, true); } });
+    }, 'Not paid');
+  };
   const toggle = (p) => {
-    const set = (item, paid) => {
-      try { S.setPaid(m.id, item, paid); return true; } catch { toast('Not saved: this phone has no storage left for the app.'); return false; }
-    };
-    if (!set(p, !p.paid) || p.paid) return;
-    const key = m.categories.some((c) => c.key === 'debts') ? 'debts' : null;
-    saved('Marked paid', { label: 'Undo', run: () => set(p, false) },
-      p.remaining > 0 && { label: `Log ${C.fmtRs(p.remaining)}`, run: () => openEntry(null, m.id, { amount: p.remaining, activity: p.label.slice(0, 80), key }) });
+    if (p.paid) { unpay(p); return; }
+    if (key === 'other') { if (setPaid(p, true)) openEntry(null, m.id, { amount: p.remaining, activity: p.label.slice(0, 80) }); return; } // no column for bills: the user picks one
+    const { same, alike, due, covered } = C.billLogged(m, p, key), found = [...same, ...alike];
+    if (!found.length || !(p.remaining > 0)) { pay(p, p.remaining); return; }
+    if (covered && !alike.length) { pay(p, 0); return; }
+    openSheet(`Already in ${where}?`, (close) => h('div', { class: 'sheet-body' },
+      h('p', null, `${where} has ${found.slice(0, 3).map((e) => `${C.nameOf(e)}, ${C.fmtRs(e.amount)}`).join('; ')}${found.length > 3 ? ` and ${found.length - 3} more` : ''}. Should paying ${p.label} add ${C.fmtRs(due)} more?`),
+      h('div', { class: 'pair' }, h('button', { class: 'btn quiet', onclick: () => { close(); pay(p, 0); } }, 'No, just tick'),
+        h('button', { class: 'btn', onclick: () => { close(); pay(p, due); } }, 'Yes, add it'))), { className: 'ask' });
   };
   const canBudget = m.categories.some((c) => c.key !== 'income' && !tracked.some((p) => p.tracks === c.key));
   const add = (label, kind) => h('button', { class: 'row add', onclick: () => planSheet(m, kind) }, h('span', { class: 'mark plain' }, icon('plus')), label);

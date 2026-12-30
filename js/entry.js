@@ -10,7 +10,7 @@ let open = false;
 
 const snapOf = ({ date, activity, key, amount }) => ({ date, activity, key, amount });
 
-function attempt(op) {
+export function attempt(op) {
   try { return write(op); } catch { toast('Not saved: this phone has no storage left for the app.'); return null; }
 }
 

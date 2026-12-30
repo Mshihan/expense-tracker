@@ -212,3 +212,16 @@ export function compare(month, previous) {
     .filter((r) => r.now || r.before)
     .sort((a, b) => b.now - a.now || b.before - a.before);
 }
+
+/**
+ * What the month already holds for a bill: `same` entries carry its name, `alike` ones start with it or the other way round
+ * ("Rent partial" for "Rent"). `due` is what is still to be logged when the bill is paid.
+ */
+export function billLogged(month, item, key) {
+  const name = norm(item.label), starts = (a, b) => a.startsWith(`${b} `);
+  const inKey = month.entries.filter((e) => e.key === key && e.amount > 0);
+  const same = inKey.filter((e) => norm(e.activity) === name);
+  const alike = inKey.filter((e) => { const a = norm(e.activity); return a && (starts(a, name) || starts(name, a)); });
+  const rest = round2(item.amount - sum([...same, ...alike]));
+  return { same, alike, due: rest > 0 ? Math.min(item.remaining, rest) : item.remaining, covered: rest <= 0 };
+}

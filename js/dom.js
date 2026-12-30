@@ -72,7 +72,7 @@ export function openSheet(title, build, { className = '', onClose } = {}) {
   // A second tap while the sheet slides away must not save or delete twice.
   dialog.addEventListener('click', (e) => { if (closing) { e.stopPropagation(); e.preventDefault(); } }, true);
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
-  dialog.addEventListener('pointerdown', (e) => { if (e.target === dialog && e.clientY < dialog.getBoundingClientRect().top) close(); });
+  dialog.addEventListener('pointerdown', (e) => { const box = dialog.getBoundingClientRect(); if (e.target === dialog && (e.clientY < box.top || e.clientY > box.bottom)) close(); });
 
   // Drag the head down to dismiss.
   let from = null;
