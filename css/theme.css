@@ -57,8 +57,8 @@
 .cat-lime { --t: #3c8a1e; --c: light-dark(#3c8a1e, #5fb83a); }
 .cat-slate { --t: #5b6478; --c: light-dark(#5b6478, #8d98b5); }
 .cat-other { --t: #5b6478; --c: var(--soft); }
-/* Money that comes in is green everywhere: as text --in, in charts and on tiles this. */
-.cat-income, .c-in { --t: #15803d; --c: light-dark(#16a34a, #3ecf7f); }
+/* Money that comes in, or is left, is green everywhere: as text --in, in charts and on tiles this. */
+.cat-income, .c-in, .cat-left { --t: #15803d; --c: light-dark(#16a34a, #3ecf7f); }
 .c-tint { --c: var(--tint); }
-.c-day, .cat-left { --c: var(--ink); }
+.c-day { --c: var(--ink); }
 .c-committed { --c: color-mix(in oklab, var(--ink) 38%, var(--bg)); }

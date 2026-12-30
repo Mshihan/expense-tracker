@@ -2,6 +2,7 @@
 import { h, icon, bin, openBubble, openSheet, confirmDelete, swipeRow, toast, turning } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
+import { lockSettings } from './lock.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
 import { ring, heatmap, meter, monthColumns } from './charts.js';
@@ -234,14 +235,14 @@ export function home() {
     fact('Money in', s.income, show('income'), 'in'),
     fact('Money out', s.out, show(null)),
     fact(s.unpaid.length ? `${plural(s.unpaid.length, 'bill')} to pay` : 'No bills to pay', s.toPay, () => go('plan')),
-    fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free)));
+    fact(free < 0 ? 'Short after bills' : 'Free after bills', Math.abs(free), null, free < 0 ? 'over' : 'in'));
   const share = s.income > 0 ? s.left / s.income : 0;
   const slab = h('header', { class: `slab hero ${s.income > 0 ? 'has-glass' : ''}` },
     h('div', { class: 'slab-top' }, monthNav(all, m), h('div', { class: 'tools' }, bell(), settingsButton())),
     h('div', { class: 'hero-main' }, h('div', { class: 'grow' },
       h('p', { class: 'hero-date' }, longDay(today)),
       h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : !running ? 'Left over' : today < C.monthStart(m) ? `Left for ${C.monthName(m.year, m.month)}` : 'Left this month'), syncBadge()),
-      h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
+      h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''} ${s.left > 0 ? 'good' : ''}` }, whole(s.left)),
       h('p', { class: 'allowance' }, allowance))),
     running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? s.tracked.length === 1 ? 'What your budget still allows' : `What your ${s.tracked.length} budgets still allow` : 'What is left after the bills still to pay'),
     running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')));
@@ -252,7 +253,7 @@ export function home() {
     seg('Show', [['money', 'My money'], ['day', 'Day to day'], ['all', 'All spending']], scope, (v) => { ui.ringScope = v; redraw(); }),
     parts.rows.length ? h('div', { class: 'ring-wrap' }, ring(parts.rows, ...middle),
       h('ul', { class: 'legend' }, parts.rows.map((r) => {
-        const line = [h('i'), h('span', { class: 'clip' }, r.label), h('b', { class: 'num' }, C.fmtShort(r.amount))];
+        const line = [h('i'), h('span', { class: 'clip' }, r.label), h('b', { class: `num ${r.key === 'left' ? 'in' : ''}` }, C.fmtShort(r.amount))];
         return h('li', null, r.key === 'left' ? h('div', { class: catClass(r.key) }, line)
           : h('button', { class: catClass(r.key), 'aria-label': `${r.label}, ${C.fmtRs(r.amount)}. Show entries`, onclick: show(r.key) }, line));
       })))
@@ -413,7 +414,7 @@ function monthsView(all, m, today) {
   return [
     section('In and out', h('div', { class: 'card' }, h('p', { class: 'key-line' }, h('span', { class: 'c-in' }, h('i'), 'Money in'), h('span', { class: 'c-day' }, h('i'), 'Day to day'), h('span', { class: 'c-committed' }, h('i'), 'Debts, bills, savings')),
       monthColumns(recent, m.id, setMonth))),
-    section('What was left', done.length > 1 && h('p', { class: 'soft' }, kept < 0 ? `On average you spend ${whole(-kept)} more than comes in.` : `On average ${whole(kept)} is left at the end of a month.`),
+    section('What was left', done.length > 1 && h('p', { class: 'soft' }, kept < 0 ? `On average you spend ${whole(-kept)} more than comes in.` : ['On average ', h('b', { class: 'in' }, whole(kept)), ' is left at the end of a month.']),
       list(recent.filter((x) => C.monthStart(x) <= today || x.out > 0).reverse().map((x) => h('button', { class: 'row', 'aria-current': x.id === m.id && 'true', onclick: () => setMonth(x.id) },
         h('span', { class: 'grow' }, C.monthLabel(x), h('small', null, `${whole(x.income)} in, ${whole(x.out)} out`)), h('span', { class: `num ${x.left < 0 ? 'over' : 'in'}` }, `${x.left > 0 ? '+' : ''}${whole(x.left)}`))))),
   ];
@@ -511,7 +512,7 @@ const planLook = (p) => (p.tracks ? S.looks()[`c:${p.tracks}`] : lookOf(p.label)
 function budgetRow(p, label, onclick, held = 0) {
   const left = p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} ${p.bills ? 'to pay' : 'left'}`;
   return h('button', { class: 'row budget', 'aria-label': `${label}, ${left}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
-    h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, left)),
+    h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : p.remaining > 0 && !p.bills ? 'in' : ''}` }, left)),
       meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${p.bills || C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(C.round2(p.amount - p.remaining))} of ${C.fmtRs(p.amount)}${p.bills ? ' is paid' : ''}${held ? `, ${C.fmtRs(held)} for bills` : ''}${!p.bills && planLook(p).once ? ', this month only' : ''}`)));
 }
 /** What came in, next to what is planned. The app adds it up from the entries; the sheet's plan has no such line. */
@@ -815,6 +816,7 @@ function settingsBody() {
     section('Appearance', card(
       seg('Theme', [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], state.prefs.theme, (theme) => S.setPrefs({ theme })),
       h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name))))),
+    section('Lock', card(lockSettings(redraw))),
     broken.length > 0 && section('Totals that miss rows', h('p', { class: 'soft' }, 'The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
       h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small quiet', onclick: fix(m) }, 'Fix'))))),
     !S.isDemo() && S.state.bank.key && bankSetup(),

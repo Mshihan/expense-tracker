@@ -3,6 +3,7 @@ import * as screens from './screens.js';
 import * as store from './store.js';
 import { openEntry } from './entry.js';
 import { noteBills, renew } from './remind.js';
+import { guard, isLocked, staysOpen, whenOpen } from './lock.js';
 
 const TABS = [['home', 'Home'], ['activity', 'Activity'], ['add', 'Add'], ['insights', 'Insights'], ['plan', 'Plan']];
 const main = document.querySelector('main'), nav = document.querySelector('nav');
@@ -57,8 +58,10 @@ let queued = false;
 store.subscribe(() => { if (queued) return; queued = true; queueMicrotask(() => { queued = false; draw(); }); });
 store.subscribe(noteBills);
 noteBills();
-addEventListener('hashchange', route);
-route();
+guard();
+const routeWhenOpen = () => { if (isLocked()) whenOpen().then(route); else route(); }; // the add sheet would lie on top of the lock
+addEventListener('hashchange', routeWhenOpen);
+routeWhenOpen();
 
 store.sync().then(renew);
 addEventListener('online', () => store.sync());
@@ -83,6 +86,7 @@ function applyUpdate() {
   // Never twice in a minute, in case the server hands out two versions in turn.
   if (Date.now() - Number(sessionStorage.getItem('et.updated')) < 60000) return;
   sessionStorage.setItem('et.updated', String(Date.now()));
+  staysOpen();
   location.reload();
 }
 

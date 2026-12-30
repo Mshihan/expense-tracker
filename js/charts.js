@@ -18,7 +18,7 @@ export function ring(rows, middle, caption) {
   const shine = h('defs', null, h('linearGradient', { id: 'shine' }, [[0, '#000', 0.22], [0.45, '#000', 0], [0.6, '#fff', 0], [1, '#fff', 0.2]].map(([offset, color, o]) => h('stop', { offset, 'stop-color': color, 'stop-opacity': o }))));
   return h('div', { class: 'ring', role: 'img', 'aria-label': `${caption}: ${fmtRs(middle)}. ${rows.map((r) => `${r.label} ${Math.round(r.share * 100)}%`).join(', ')}` },
     h('svg', { viewBox: '0 0 120 120', 'aria-hidden': 'true' }, shine, h('circle', { cx: 60, cy: 60, r: R, class: 'arc-track' }), h('g', { class: 'arcs' }, arcs)),
-    h('div', { class: 'ring-mid' }, h('strong', null, fmtShort(middle)), h('span', null, caption)));
+    h('div', { class: 'ring-mid' }, h('strong', { class: caption === 'left' && 'in' }, fmtShort(middle)), h('span', null, caption)));
 }
 
 /** Calendar of the cycle, Monday first. Shade = day-to-day spending in five steps. */
