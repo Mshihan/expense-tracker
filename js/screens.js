@@ -50,7 +50,7 @@ function startMonth({ year, month }) {
   const newest = S.months().at(-1);
   const left = C.summary(newest, C.todayStr()).left;
   const name = C.monthLabel({ year, month });
-  const once = newest.plan.filter((p) => planLook(p).once), owed = once.filter((p) => !p.tracks && !p.paid && p.remaining > 0), gone = once.filter((p) => !owed.includes(p));
+  const items = newest.plan.filter((p) => !p.group), once = items.filter((p) => planLook(p).once), owed = once.filter((p) => !p.tracks && !p.paid && p.remaining > 0), gone = once.filter((p) => !owed.includes(p));
   openSheet(`Start ${name}`, (close) => {
     const carry = h('input', { type: 'checkbox', checked: left > 0, disabled: left <= 0 });
     const error = h('p', { class: 'hint', role: 'status' });
@@ -68,7 +68,7 @@ function startMonth({ year, month }) {
     } }, `Start ${name}`);
     return [h('div', { class: 'sheet-body' },
       card(h('p', null, `Adds a tab to your sheet with the same columns as ${C.monthLabel(newest)}. Its entries are not copied.`),
-      newest.plan.length > 0 && h('p', null, `${plural(newest.plan.length - once.length, 'plan item')} that repeat${newest.plan.length - once.length === 1 ? 's' : ''} ${newest.plan.length - once.length === 1 ? 'is' : 'are'} copied.`,
+      items.length > 0 && h('p', null, `${plural(items.length - once.length, 'plan item')} that repeat${items.length - once.length === 1 ? 's' : ''} ${items.length - once.length === 1 ? 'is' : 'are'} copied.`,
         owed.length > 0 && ` Not paid yet, so coming along: ${owed.map((p) => `${p.label}, ${C.fmtRs(p.remaining)}`).join('; ')}.`,
         gone.length > 0 && ` Staying behind: ${gone.map((p) => p.label).join(', ')}.`)),
       list(h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, 'Bring forward what is left', h('small', null, left > 0 ? `${C.fmtRs(left)} becomes the first income` : 'Nothing is left to bring forward')), carry))),
@@ -257,7 +257,7 @@ export function home() {
       })))
       : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
-  const limits = m.plan.filter((p) => p.tracks);
+  const limits = C.budgetsOf(m);
   const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan')))));
 
   // Whatever month is on screen, bills due by tomorrow or up to a week late come first.
@@ -487,7 +487,7 @@ function billRow(m, p, today, extra = '') {
 
 /** One hint at a time: first how to set a due day, then how to be notified. */
 function reminderTip(m) {
-  const bills = m.plan.filter((p) => !p.tracks);
+  const bills = C.billsOf(m);
   if (S.state.prefs.noTip || !bills.length || S.state.remind) return null;
   const tip = (text, ...more) => h('div', { class: 'tip', role: 'note' }, icon('bell'), h('p', null, text), ...more,
     h('button', { class: 'icon-btn', 'aria-label': 'Hide this tip', onclick: () => S.setPrefs({ noTip: true }) }, icon('close')));
@@ -531,10 +531,13 @@ function deletePlan(m, item, after) {
   });
 }
 
+/** Categories that can still get a budget. The bills add up to the one for Debts & bills. */
+const freeCategories = (m) => m.categories.filter((c) => c.key !== 'income' && !m.plan.some((p) => p.tracks === c.key) && !(c.key === 'debts' && C.billsOf(m).length));
+
 /** Adds or changes one bill or budget. `kind` is 'bill' or 'budget'; without an `item` it adds. */
 function planSheet(m, kind, item) {
   const budget = kind === 'budget';
-  const free = m.categories.filter((c) => c.key !== 'income' && !m.plan.some((p) => p.tracks === c.key));
+  const free = freeCategories(m);
   let key = budget && !item ? free[0].key : null;
   const labelOf = (k) => free.find((c) => c.key === k)?.label;
   openSheet(item ? `Change ${item.label}` : budget ? 'Add a budget' : 'Add a bill', (close) => {
@@ -651,18 +654,30 @@ function planSheet(m, kind, item) {
   });
 }
 
+async function groupBills(e, m) {
+  const b = e.currentTarget;
+  b.disabled = true;
+  b.textContent = 'Fixing…';
+  const res = await S.direct('groupBills', { monthId: m.id });
+  toast(res.ok ? 'Debts & bills in your sheet now adds up these bills' : res.message);
+  b.disabled = false;
+  b.textContent = 'Fix it';
+}
+
 export function plan() {
   const all = S.months(), m = current(all);
   if (!m) return emptyState();
-  const tracked = m.plan.filter((r) => r.tracks), fixed = m.plan.filter((r) => !r.tracks);
+  const tracked = C.budgetsOf(m), fixed = C.billsOf(m);
   const s = C.summary(m, C.todayStr());
-  const canBudget = m.categories.some((c) => c.key !== 'income' && !tracked.some((p) => p.tracks === c.key));
+  const canBudget = freeCategories(m).length > 0;
   const add = (label, kind) => h('button', { class: 'btn quiet with-icon', onclick: () => planSheet(m, kind) }, icon('plus'), label);
   const billed = C.sum(fixed);
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'card lift summary' }, h('p', { class: 'hero-line' }, h('strong', null, C.fmtRs(s.toPay)), s.toPay ? `${plural(s.unpaid.length, 'bill')} to pay` : fixed.length ? 'Everything is paid' : 'No bills planned'),
       billed > 0 && [meter('c-day', billed - s.toPay, billed), h('p', { class: 'soft' }, `${C.fmtRs(C.round2(billed - s.toPay))} of ${C.fmtRs(billed)} is paid`)]),
-    section('Bills', reminderTip(m),
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, billKey(m) === 'debts' ? catLabel('debts') : 'Bills'), billed > 0 && h('span', { class: 'num soft' }, C.fmtRs(billed))),
+      C.billsApart(m) && h('div', { class: 'card notice' }, h('p', null, 'Your sheet counts these bills twice: one by one, and again in its own Debts & bills line.'), h('button', { class: 'btn small', onclick: (e) => groupBills(e, m) }, 'Fix it')),
+      reminderTip(m),
       fixed.length > 0 && list(fixed.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p)))),
       add('Add a bill', 'bill')),
     section('Budgets',

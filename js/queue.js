@@ -13,7 +13,7 @@ const targetsEntry = (op) => op.action === 'update' || op.action === 'remove';
 
 /** Budget rows are formulas over the totals, so what is left moves with the entry. */
 function spend(plan, key, amount) {
-  return plan.map((p) => (p.tracks === key ? { ...p, remaining: round2(p.remaining - amount) } : p));
+  return plan.map((p) => (p.tracks === key && !p.group ? { ...p, remaining: round2(p.remaining - amount) } : p));
 }
 
 /** What the sheet will look like once `op` is written. */

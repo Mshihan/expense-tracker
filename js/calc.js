@@ -86,6 +86,15 @@ export function totals(month) {
 /** Some sheet rows have no activity text. */
 export const nameOf = (e) => e.activity.trim() || 'No name';
 
+/** The plan's bills, and its budgets. Next to bills, Debts & bills is their sum and not one more budget. */
+export const billsOf = (month) => month.plan.filter((p) => !p.tracks);
+export const budgetsOf = (month) => month.plan.filter((p) => p.tracks && !(p.tracks === 'debts' && billsOf(month).length));
+/** Does the sheet's plan hold Debts & bills as an amount of its own, so that the bills count twice there? */
+export function billsApart(month) {
+  const line = month.plan.find((p) => p.tracks === 'debts'), bills = billsOf(month);
+  return !!line && bills.length > 0 && (!line.group || line.amount !== sum(bills));
+}
+
 export function summary(month, today) {
   const t = totals(month);
   const income = t.income || 0;
