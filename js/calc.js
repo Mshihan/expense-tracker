@@ -29,6 +29,13 @@ export function dayTitle(d, today) {
   return fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
+/** First and last day of a quick date filter: 'today', 'yesterday', 'week' (the last 7 days) or one date. */
+export function dateRange(when, today) {
+  if (when === 'week') return [addDays(today, -6), today];
+  const day = when === 'today' ? today : when === 'yesterday' ? addDays(today, -1) : when;
+  return [day, day];
+}
+
 /* ---------- money ---------- */
 export const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 export function fmtRs(n) {

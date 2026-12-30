@@ -12,9 +12,10 @@ nav.append(...TABS.map(([id, label]) => (id === 'add'
   ? h('button', { class: 'add', 'aria-label': 'Add entry', onclick: () => openEntry(null, screens.addTo()) }, icon('plus'))
   : h('button', { 'data-tab': id, onclick: () => go(id) }, icon(id), label))));
 
-function draw() {
+/** `forced === true`: the user tapped something that changes the screen, so no field may hold it back. */
+function draw(forced) {
   // A sync must not wipe text being typed; the blur handler below catches up.
-  if (main.contains(document.activeElement) && document.activeElement.matches('input[type=search], textarea')) { stale = true; return; }
+  if (forced !== true && main.contains(document.activeElement) && document.activeElement.matches('input[type=search], input[type=date], textarea')) { stale = true; return; }
   // Nor may it pull a swiped row from under the finger that is about to tap Delete.
   if (main.querySelector('.swipe.open, .swipe.dragging')) { stale = true; return; }
   stale = false;
@@ -35,7 +36,7 @@ main.addEventListener('swipeshut', catchUp);
 function go(name) {
   document.activeElement?.blur?.();
   screen = name;
-  Object.assign(screens.ui, { allMonths: false, limit: 250 }); // Activity always starts on one month
+  Object.assign(screens.ui, { allMonths: false, when: null, limit: 250 }); // Activity always starts on one month
   history.replaceState(null, '', `#${name}`);
   draw();
   main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -48,8 +49,8 @@ function route() {
   else go('home');
 }
 
-// Buttons take no focus on an iPhone, so a tapped filter would wait for the search field: let go of it first.
-screens.setup({ go, redraw: () => { if (document.activeElement?.matches('input[type=search]')) document.activeElement.blur(); draw(); } });
+// Buttons take no focus on an iPhone, so the search field would keep it, and its keyboard, after a tap on a filter.
+screens.setup({ go, redraw: () => { if (document.activeElement?.matches('input[type=search]')) document.activeElement.blur(); draw(true); } });
 store.subscribe(draw);
 store.subscribe(noteBills);
 noteBills();

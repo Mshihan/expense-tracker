@@ -178,7 +178,10 @@ section > h2 + p { margin-top: -8px; }
 .text-btn.wide { width: 100%; }
 .day { margin-top: 24px; gap: 8px; }
 .day h2 { display: flex; justify-content: space-between; align-items: baseline; font: var(--headline); }
-.count { margin-top: 16px; }
+.dates-row { margin-top: -4px; }
+.dates-row .chip { padding: 0 12px; }
+.dates-row .chip .icon { width: 16px; height: 16px; margin-right: -4px; }
+.count { margin-top: 12px; }
 .older { margin-top: 24px; }
 
 /* ---------- charts ---------- */
