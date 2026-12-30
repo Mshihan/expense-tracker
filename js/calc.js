@@ -1,0 +1,205 @@
+// Pure calculations. No DOM, no storage, no network.
+
+/** Debts, bills and savings are commitments; everything else is day-to-day spending. */
+export const isDayKey = (key) => !['income', 'debts', 'saving'].includes(key);
+
+/* ---------- dates: always "YYYY-MM-DD", in local time ---------- */
+const pad = (n) => String(n).padStart(2, '0');
+const dayNumber = (d) => Date.parse(`${d}T00:00:00Z`) / 864e5;
+
+export const todayStr = (now = new Date()) =>
+  `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// UTC on both sides here, so toISOString cannot shift the day.
+export const addDays = (d, n) => new Date((dayNumber(d) + n) * 864e5).toISOString().slice(0, 10);
+export const daysBetween = (a, b) => dayNumber(b) - dayNumber(a);
+/** 0 = Monday. */
+export const weekday = (d) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
+export const fmtDate = (d, opts = { day: 'numeric', month: 'short' }) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' });
+export const monthName = (year, month, style = 'long') => fmtDate(`${year}-${pad(month)}-01`, { month: style });
+export const monthLabel = (m) => `${monthName(m.year, m.month)} ${m.year}`;
+export const monthStart = (m) => `${m.year}-${pad(m.month)}-01`;
+export const monthEnd = (m) => addDays(monthStart(nextMonth(m)), -1);
+export const nextMonth = ({ year, month }) =>
+  month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+export function dayTitle(d, today) {
+  const n = daysBetween(d, today);
+  if (n === 0) return 'Today';
+  if (n === 1) return 'Yesterday';
+  return fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/* ---------- money ---------- */
+export const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+export function fmtRs(n) {
+  const v = round2(Math.abs(n));
+  const s = v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  return `${n < 0 && v ? '−' : ''}Rs ${s}`;
+}
+export function fmtShort(n) {
+  const a = Math.abs(n), sign = n < 0 ? '−' : '';
+  if (a >= 999500) return `${sign}${+(a / 1e6).toFixed(a < 1e7 ? 2 : 1)}M`;
+  if (a >= 1000) return `${sign}${+(a / 1e3).toFixed(a < 1e4 ? 1 : 0)}k`;
+  return `${sign}${Math.round(a)}`;
+}
+
+/* ---------- keypad: "920+690" ---------- */
+export const sumExpr = (expr) => round2(expr.split('+').reduce((t, p) => t + (Number(p) || 0), 0));
+
+/** `fresh` = the amount was prefilled, so the first digit replaces it. */
+export function pressKey(expr, key, fresh = false) {
+  if (key === 'back') return expr.slice(0, -1);
+  if (key === '+') return !expr || expr.endsWith('+') ? expr : `${expr}+`;
+  const terms = (fresh ? '' : expr).split('+');
+  let term = terms.pop();
+  if (key === '.') term = term.includes('.') ? term : `${term || '0'}.`;
+  else {
+    term = (term === '0' ? '' : term) + key;
+    if (/^0+$/.test(term)) term = '0';
+  }
+  const [whole, dec = ''] = term.split('.');
+  if (whole.length > 9 || dec.length > 2) return expr;
+  return [...terms, term].join('+');
+}
+
+/* ---------- a month ---------- */
+export const sum = (list) => round2(list.reduce((t, e) => t + e.amount, 0));
+export function totals(month) {
+  const t = {};
+  for (const e of month.entries) t[e.key] = round2((t[e.key] || 0) + e.amount);
+  return t;
+}
+
+/** Some sheet rows have no activity text. */
+export const nameOf = (e) => e.activity.trim() || 'No name';
+
+export function summary(month, today) {
+  const t = totals(month);
+  const income = t.income || 0;
+  let day = 0, out = 0;
+  for (const [k, v] of Object.entries(t)) {
+    if (k === 'income') continue;
+    out += v;
+    if (isDayKey(k)) day += v;
+  }
+  const left = round2(income - out);
+  const daysLeft = Math.max(0, daysBetween(today, monthEnd(month)) + 1);
+
+  // The sheet's own `remaining` is used: its formula may cover more than the one category in `tracks`.
+  // When two plan rows follow one category, both have its spending taken off, so count that spending once.
+  const budgets = {};
+  for (const p of month.plan) {
+    if (!p.tracks || !isDayKey(p.tracks)) continue;
+    const b = budgets[p.tracks] ||= { amount: 0, spent: -Infinity };
+    b.amount += p.amount;
+    b.spent = Math.max(b.spent, p.amount - p.remaining);
+  }
+  const tracked = Object.keys(budgets);
+  const planLeft = tracked.length ? round2(Object.values(budgets).reduce((s, b) => s + b.amount - b.spent, 0)) : Infinity;
+
+  const unpaid = month.plan.filter((p) => !p.tracks && !p.paid && p.remaining > 0);
+  const toPay = round2(unpaid.reduce((s, p) => s + p.remaining, 0));
+  // A plan can promise more than the bills leave over, so the smaller of the two counts.
+  const spendable = Math.min(planLeft, round2(left - toPay));
+  return {
+    income, hasIncome: month.entries.some((e) => e.key === 'income' && e.amount > 0 && !/^b\/?f\b/.test(norm(e.activity))),
+    out: round2(out), day: round2(day), debts: t.debts || 0, saving: t.saving || 0,
+    left, daysLeft, tracked, spendable, planLeft,
+    perDay: daysLeft ? Math.max(0, Math.floor(spendable / daysLeft)) : 0,
+    unpaid, toPay,
+  };
+}
+
+/** More empty days than this between a date and the rest of the tab, and the date is taken for a mistake. */
+const MAX_GAP = 14;
+
+/**
+ * The tab's real pay cycle: the calendar month, plus the days that run into it from the month before or on after it.
+ * A finished cycle ends at its last entry. Dates further off are mistakes: counted in `outside`, not drawn.
+ */
+export function cycle(month, today) {
+  const first = monthStart(month), last = monthEnd(month);
+  const dates = month.entries.map((e) => e.date).sort();
+  let start = first, end = today <= last || !dates.length ? last : first;
+  for (const d of [...dates].reverse()) if (d < start && daysBetween(d, start) <= MAX_GAP) start = d;
+  for (const d of dates) if (d > end && daysBetween(end > last ? end : last, d) <= MAX_GAP) end = d;
+  const near = (e) => e.date >= start && e.date <= end;
+  const spent = {};
+  for (const e of month.entries) if (isDayKey(e.key)) spent[e.date] = round2((spent[e.date] || 0) + e.amount);
+  const days = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) days.push({ date: d, spent: spent[d] || 0, future: d > today });
+  return { start, end, days, outside: month.entries.filter((e) => !near(e)).length, near };
+}
+
+/** Where + adds: the month on screen while it is still in use (the newest, or today's calendar month), else the newest. */
+export function addTarget(months, shown, today) {
+  const newest = months.at(-1);
+  return shown && (shown === newest || today.startsWith(monthStart(shown).slice(0, 7))) ? shown : newest;
+}
+
+/** Is `date` too far from this tab to belong there? Then also the tab it fits, when there is one. */
+export function dateFit(months, month, date, today) {
+  const inMonth = (m) => date.startsWith(monthStart(m).slice(0, 7));
+  const { start, end } = cycle(month, today);
+  if (inMonth(month) || (daysBetween(date, start) <= MAX_GAP && daysBetween(end, date) <= MAX_GAP)) return null;
+  return { better: months.find(inMonth) };
+}
+
+/** Largest first. `scope`: 'day' leaves out debts, bills and savings. */
+export function breakdown(month, scope = 'day') {
+  const t = totals(month);
+  const rows = month.categories
+    .filter((c) => c.key !== 'income' && t[c.key] > 0 && (scope === 'all' || isDayKey(c.key)))
+    // Two columns can share a key (e.g. "Medical" and "Extra needs"): one row per key.
+    .filter((c, i, all) => all.findIndex((x) => x.key === c.key) === i)
+    .map((c) => ({ key: c.key, label: c.label, amount: t[c.key] }))
+    .sort((a, b) => b.amount - a.amount);
+  const total = sum(rows);
+  return { total, rows: rows.map((r) => ({ ...r, share: r.amount / total })) };
+}
+
+/** Newest day first; inside a day, the latest sheet row first. */
+export function groupByDay(entries) {
+  const map = new Map();
+  for (const e of entries) {
+    if (!map.has(e.date)) map.set(e.date, []);
+    map.get(e.date).unshift(e);
+  }
+  return [...map].sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([date, list]) => ({ date, entries: list, spent: sum(list.filter((e) => e.key !== 'income')) }));
+}
+
+export const norm = (s) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function topActivities(month, n = 8) {
+  const map = new Map();
+  for (const e of month.entries) {
+    if (!isDayKey(e.key)) continue;
+    const k = norm(e.activity);
+    const row = map.get(k) || { label: nameOf(e), key: e.key, count: 0, amount: 0 };
+    row.count++;
+    row.amount = round2(row.amount + e.amount);
+    map.set(k, row);
+  }
+  return [...map.values()].sort((a, b) => b.amount - a.amount).slice(0, n);
+}
+
+/**
+ * Day-to-day average over the days that have happened, and the most expensive day.
+ * Entries with a mistaken date have no day in the cycle, but their money was spent in it, so the average has them.
+ */
+export function pace(month, today) {
+  const cyc = cycle(month, today), days = cyc.days.filter((d) => !d.future);
+  const total = days.reduce((t, d) => t + d.spent, 0) + sum(month.entries.filter((e) => isDayKey(e.key) && !cyc.near(e)));
+  const top = days.reduce((a, d) => (d.spent > (a?.spent || 0) ? d : a), null);
+  return { average: days.length ? round2(total / days.length) : 0, top };
+}
+
+export function compare(month, previous) {
+  const now = totals(month), before = previous ? totals(previous) : {};
+  const cats = new Map([...(previous?.categories || []), ...month.categories].map((c) => [c.key, c.label]));
+  cats.delete('income');
+  return [...cats].map(([key, label]) => ({ key, label, now: now[key] || 0, before: before[key] || 0 }))
+    .filter((r) => r.now || r.before)
+    .sort((a, b) => b.now - a.now || b.before - a.before);
+}

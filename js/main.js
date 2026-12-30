@@ -1,0 +1,65 @@
+import { h, icon, markFocus, toast } from './dom.js';
+import * as screens from './screens.js';
+import * as store from './store.js';
+import { openEntry } from './entry.js';
+
+const TABS = [['home', 'Home'], ['activity', 'Activity'], ['add', 'Add'], ['insights', 'Insights'], ['plan', 'Plan']];
+const main = document.querySelector('main'), nav = document.querySelector('nav');
+let screen = 'home';
+
+nav.append(...TABS.map(([id, label]) => (id === 'add'
+  ? h('button', { class: 'add', 'aria-label': 'Add entry', onclick: () => openEntry(null, screens.addTo()) }, icon('plus'))
+  : h('button', { 'data-tab': id, onclick: () => go(id) }, icon(id), label))));
+
+function draw() {
+  // A sync must not wipe text being typed; the blur handler below catches up.
+  if (main.contains(document.activeElement) && document.activeElement.matches('input[type=search], textarea')) { stale = true; return; }
+  stale = false;
+  const refocus = markFocus(main);
+  const top = main.scrollTop;
+  const strips = [...main.querySelectorAll('.chips')].map((c) => c.scrollLeft);
+  main.replaceChildren(...screens[screen]().flat(9).filter(Boolean));
+  main.scrollTop = top;
+  main.querySelectorAll('.chips').forEach((c, i) => { c.scrollLeft = strips[i] || 0; });
+  refocus();
+  for (const b of nav.querySelectorAll('[data-tab]')) { if (b.dataset.tab === screen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
+}
+let stale = false;
+main.addEventListener('focusout', () => setTimeout(() => { if (stale) draw(); }));
+
+function go(name) {
+  document.activeElement?.blur?.();
+  screen = name;
+  history.replaceState(null, '', `#${name}`);
+  draw();
+  main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  main.scrollTop = 0;
+}
+
+function route() {
+  const name = location.hash.slice(1);
+  if (name === 'add') { go('home'); openEntry(null, screens.addTo()); } else if (typeof screens[name] === 'function' && ['home', 'activity', 'insights', 'plan', 'settings'].includes(name)) go(name);
+  else go('home');
+}
+
+screens.setup({ go, redraw: draw });
+store.subscribe(draw);
+addEventListener('hashchange', route);
+route();
+
+store.sync();
+addEventListener('online', () => store.sync());
+let hiddenAt = 0, dayShown = new Date().getDate();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (new Date().getDate() !== dayShown) { dayShown = new Date().getDate(); draw(); }
+  if (Date.now() - hiddenAt > 60000) store.sync(); else store.sync({ refresh: false });
+  navigator.serviceWorker?.controller?.postMessage('check');
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {}); // the app still works online without it
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data === 'updated') toast('A new version is ready', { label: 'Reload', run: () => location.reload() });
+  });
+}

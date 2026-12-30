@@ -1,0 +1,55 @@
+/* Colours only. light-dark(light, dark) needs iOS 17.5 or later. */
+:root { color-scheme: light dark; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+
+/* --slab carries white text in both modes, which also keeps the iPhone status bar readable. */
+:root, [data-palette="monsoon"] {
+  --slab: light-dark(#2140c4, #1b35a8);
+  --bg: light-dark(#f1f3fc, #0b1233);
+  --raise: light-dark(#ffffff, #171f4a);
+  --line: light-dark(#d5dbf2, #28326b);
+  --ink: light-dark(#101940, #f2f4ff);
+  --soft: light-dark(#535d8a, #a6b0de);
+  --accent: #ffb13d;
+  --on-accent: #2a1800;
+  --day: light-dark(#101940, #f2f4ff);
+  --heat: light-dark(#2140c4, #a9bbff);
+}
+[data-palette="tea"] {
+  --slab: light-dark(#0b6450, #0a5745);
+  --bg: light-dark(#eff6f1, #06201a);
+  --raise: light-dark(#ffffff, #0f3129);
+  --line: light-dark(#cfe2d8, #1d473c);
+  --ink: light-dark(#08281f, #eefaf4);
+  --soft: light-dark(#47675b, #9cc4b5);
+  --accent: #f4d35e;
+  --on-accent: #2b2200;
+  --day: light-dark(#08281f, #eefaf4);
+  --heat: light-dark(#0b6450, #8fe6c4);
+}
+[data-palette="araliya"] {
+  --slab: light-dark(#a0215f, #8c1c54);
+  --bg: light-dark(#fcf2f6, #260a1b);
+  --raise: light-dark(#ffffff, #3a142b);
+  --line: light-dark(#f0d3e0, #562341);
+  --ink: light-dark(#350c22, #fff1f7);
+  --soft: light-dark(#7d4b64, #dfa6c1);
+  --accent: #ffc9a3;
+  --on-accent: #40170a;
+  --day: light-dark(#350c22, #fff1f7);
+  --heat: light-dark(#a0215f, #ff9fcb);
+}
+
+/* Category colours are the same in every palette, so a colour always means the same category. */
+.cat-expenses { --c: light-dark(#0f50c2, #0074e5); }
+.cat-needs { --c: light-dark(#e5558b, #d38192); }
+.cat-leisure { --c: light-dark(#80278a, #ba45b1); }
+.cat-petrol { --c: light-dark(#a44200, #b46001); }
+.cat-vehicle { --c: light-dark(#2395b8, #2baec4); }
+.cat-sport { --c: light-dark(#928d0d, #8bab1e); }
+.cat-debts { --c: light-dark(#8e65ec, #998af7); }
+.cat-saving { --c: light-dark(#067150, #1f855f); }
+.cat-income, .cat-other { --c: var(--soft); }
+.c-day { --c: var(--day); }
+.c-in, .c-committed { --c: color-mix(in oklab, var(--ink) 38%, var(--bg)); }

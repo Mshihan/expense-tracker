@@ -1,0 +1,360 @@
+// Each screen is a function that returns fresh nodes from the current state.
+import { h, icon, catClass, catMark, openSheet, toast } from './dom.js';
+import * as C from './calc.js';
+import * as S from './store.js';
+import { liveTarget, REJECTED } from './queue.js';
+import { cycleStrip, ring, heatmap, splitBar, meter, monthColumns } from './charts.js';
+import { openEntry, saved } from './entry.js';
+
+/** What the user is looking at. Not saved: every launch starts on the newest month. */
+export const ui = { monthId: null, day: null, ringScope: 'day', query: '', filter: null, guide: false };
+let go, redraw;
+export function setup(handlers) { ({ go, redraw } = handlers); }
+
+const current = (all) => all.find((m) => m.id === ui.monthId) || all.at(-1);
+/** The month that + adds to. */
+export const addTo = () => { const all = S.months(); return C.addTarget(all, current(all), C.todayStr())?.id; };
+const setMonth = (id) => { ui.monthId = id; ui.day = null; redraw(); };
+const section = (title, ...body) => h('section', null, h('h2', null, title), ...body);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/* ---------- shared pieces ---------- */
+function monthNav(all, m) {
+  const i = all.indexOf(m);
+  const step = (d, name, label) => h('button', { class: 'icon-btn', 'aria-label': label, disabled: !all[i + d], onclick: () => setMonth(all[i + d].id) }, icon(name));
+  return h('div', { class: 'month-nav' }, step(-1, 'back', 'Previous month'),
+    h('button', { class: 'month-name', 'aria-label': `${C.monthLabel(m)}. Choose a month`, onclick: () => pickMonth(all, m) }, C.monthLabel(m), icon('down')),
+    step(1, 'next', 'Next month'));
+}
+
+function pickMonth(all, m) {
+  const upcoming = C.nextMonth(all.at(-1));
+  openSheet('Choose a month', (close) => h('div', { class: 'sheet-body list' },
+    h('button', { class: 'row', onclick: () => { close(); startMonth(upcoming); } }, h('span', { class: 'mark plain' }, icon('plus')), h('span', { class: 'grow' }, `Start ${C.monthLabel(upcoming)}`)),
+    [...all].reverse().map((x) => h('button', { class: 'row', 'aria-current': x === m && 'true', onclick: () => { close(); setMonth(x.id); } },
+      h('span', { class: 'grow' }, C.monthLabel(x)), h('span', { class: 'num soft' }, `${C.fmtRs(C.summary(x, C.todayStr()).out)} out`), x === m && icon('check')))));
+}
+
+function startMonth({ year, month }) {
+  const newest = S.months().at(-1);
+  const left = C.summary(newest, C.todayStr()).left;
+  const name = C.monthLabel({ year, month });
+  openSheet(`Start ${name}`, (close) => {
+    const carry = h('input', { type: 'checkbox', checked: left > 0, disabled: left <= 0 });
+    const error = h('p', { class: 'hint', role: 'status' });
+    const button = h('button', { class: 'btn', onclick: async () => {
+      if (S.isDemo()) { error.textContent = 'This is the demo. Connect your sheet to start a real month.'; return; }
+      button.disabled = true;
+      button.textContent = 'Starting…';
+      const res = await S.direct('createMonth', { year, month, carryForward: carry.checked });
+      if (res.ok) { close(); setMonth(res.month.id); toast(`${name} is ready`); return; }
+      if (res.code === 'CONFLICT') { close(); ui.monthId = null; toast(`${name} is already in the sheet`); S.sync(); return; }
+      error.textContent = res.message;
+      button.disabled = false;
+      button.textContent = `Start ${name}`;
+      S.sync();
+    } }, `Start ${name}`);
+    return h('div', { class: 'sheet-body' },
+      h('p', null, `Adds a tab to your sheet with the same columns and plan as ${C.monthLabel(newest)}. Its entries are not copied.`),
+      h('label', { class: 'switch-row' }, h('span', { class: 'grow' }, 'Bring forward what is left', h('small', null, left > 0 ? `${C.fmtRs(left)} becomes the first income` : 'Nothing is left to bring forward')), carry),
+      error, button);
+  });
+}
+
+const demoTag = () => S.isDemo() && h('span', { class: 'demo-tag' }, 'Demo');
+const head = (title, ...rest) => h('header', { class: 'slab' }, h('div', { class: 'slab-top' }, h('div', { class: 'title' }, h('h1', null, title), demoTag()), ...rest));
+
+function entryRow(e, m, showDate) {
+  const cat = m.categories.find((c) => c.key === e.key);
+  return h('button', { class: 'row', onclick: () => openEntry(e, m.id) }, catMark(e.key),
+    h('span', { class: 'grow' }, h('span', { class: 'clip' }, C.nameOf(e)),
+      h('small', null, showDate ? `${cat?.label || e.key}, ${C.dayTitle(e.date, C.todayStr()).replace(/^(To|Yes)/, (w) => w.toLowerCase())}` : cat?.label || e.key, e.pending && h('em', null, ' Waiting to sync'))),
+    h('span', { class: `num ${e.key === 'income' ? 'in' : ''}` }, `${e.key === 'income' && e.amount > 0 ? '+' : ''}${C.fmtRs(e.amount)}`));
+}
+
+const seg = (label, options, value, onPick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
+  options.map(([v, text]) => h('button', { 'aria-pressed': String(v === value), onclick: () => onPick(v) }, text)));
+
+function notices(all, m) {
+  const out = [];
+  const note = (text, label, run, cls = '') => out.push(h('div', { class: `notice ${cls}` }, h('p', null, text), h('button', { onclick: run }, label)));
+  const failed = S.failedOps().length;
+  if (S.isDemo()) note('This is a demo. All of it is invented.', 'Connect my sheet', () => go('settings'));
+  if (S.state.needsAuth) note('Your sheet no longer accepts this phone. New entries are kept here until you reconnect.', 'Reconnect', () => go('settings'), 'bad');
+  if (failed) note(`${plural(failed, 'change')} did not reach the sheet.`, 'Review', () => go('settings'), 'bad');
+  // Budgets in the sheet lean on its TOTALS row, so say so when that row is wrong.
+  if (m && !m.totalsOk && m.plan.some((p) => p.tracks)) note('The TOTALS row of this tab misses some entries, so what is left in the plan may be off.', 'Review', () => go('settings'));
+  const today = C.todayStr();
+  const [year, month] = today.split('-').map(Number);
+  const newest = all.at(-1);
+  if (newest && (newest.year < year || (newest.year === year && newest.month < month))) {
+    note(`There is no tab for ${C.monthLabel({ year, month })} yet.`, `Start ${C.monthName(year, month)}`, () => startMonth({ year, month }));
+  }
+  return out;
+}
+
+function syncBadge() {
+  const waiting = S.waitingOps().length;
+  if (S.isDemo()) return demoTag();
+  const { net } = S.state;
+  const text = net === 'busy' ? 'Syncing' : S.state.needsAuth ? 'Not connected' : waiting ? `${waiting} waiting` : net === 'offline' ? 'Offline' : net === 'error' ? 'Sync problem' : 'Synced';
+  return h('button', { class: `sync ${net === 'idle' && !waiting ? '' : 'attention'}`, 'aria-label': `${text}. Sync now`, onclick: () => S.sync() }, text);
+}
+
+const emptyState = () => [head('Home', settingsButton()), h('div', { class: 'body' }, notices([]),
+  h('p', { class: 'empty' }, S.state.net === 'busy' ? 'Reading your sheet…' : S.state.netMessage || 'No month tabs were found in the sheet. A month tab starts with the month name, like “March 2026 Expense”.'),
+  h('button', { class: 'btn', onclick: () => S.sync() }, 'Sync now'))];
+const settingsButton = () => h('button', { class: 'icon-btn', 'aria-label': 'Settings', onclick: () => go('settings') }, icon('settings'));
+
+/* ---------- home ---------- */
+const whole = (n) => C.fmtRs(Math.round(n));
+
+function whyNothing(s) {
+  if (s.spendable === s.planLeft) return s.planLeft < 0 ? `the day-to-day plan is ${whole(-s.planLeft)} over.` : 'the day-to-day plan is used up.';
+  if (s.toPay) return `${whole(s.toPay)} of bills, ${s.left > 0 ? `${whole(s.left)} left` : 'no money left'}.`;
+  return 'the money for this month is used up.';
+}
+
+export function home() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const today = C.todayStr();
+  const s = C.summary(m, today), cyc = C.cycle(m, today);
+  const running = s.daysLeft > 0;
+  const catLabel = (key) => m.categories.find((c) => c.key === key)?.label || key;
+
+  const allowance = !running ? [h('strong', null, `${whole(C.pace(m, today).average)} a day`), ' was the day-to-day average']
+    : s.perDay ? [h('strong', null, `${C.fmtRs(s.perDay)} a day`), ` for ${plural(s.daysLeft, 'day')}`]
+    : `Nothing free to spend: ${whyNothing(s)}`;
+  const byPlan = s.spendable === s.planLeft;
+
+  const slab = h('header', { class: 'slab hero' },
+    h('div', { class: 'slab-top' }, monthNav(all, m), settingsButton()),
+    h('h1', { class: `hero-num ${Math.abs(s.left) >= 1e6 ? 'long' : ''}` }, whole(s.left)),
+    h('div', { class: 'hero-line' }, h('p', { class: s.left < 0 && 'overspent' }, s.left < 0 ? 'Overspent' : running ? 'left this month' : 'left over'), syncBadge()),
+    cycleStrip(cyc, running ? s.perDay : 0, today),
+    h('p', { class: 'allowance' }, allowance),
+    running && s.perDay > 0 && (byPlan || s.toPay > 0) && h('p', { class: 'basis' }, byPlan ? `Left in your plan for ${s.tracked.map(catLabel).join(', ')}` : 'What is left after the bills still to pay'),
+    s.toPay > 0 && h('button', { class: 'hero-link', onclick: () => go('plan') }, `${whole(s.toPay)} still to pay, ${plural(s.unpaid.length, 'bill')}`, icon('next')),
+    running && !s.hasIncome && h('button', { class: 'hero-link', onclick: () => openEntry(null, m.id, { key: 'income' }) }, 'No income yet this month. Add it', icon('next')),
+    cyc.outside > 0 && h('p', { class: 'basis' }, `Bars leave out ${plural(cyc.outside, 'entry', 'entries')} dated far from this month`));
+
+  const full = Math.max(s.income, s.out, 1);
+  const flow = section('In and out',
+    h('div', { class: 'flow' },
+      h('div', { class: 'flow-row' }, h('span', null, 'In'), h('span', { class: 'num' }, C.fmtRs(s.income))),
+      splitBar([{ cls: 'c-in', amount: s.income }], full),
+      h('div', { class: 'flow-row' }, h('span', null, 'Out'), h('span', { class: 'num' }, C.fmtRs(s.out))),
+      splitBar([{ cls: 'c-day', amount: s.day }, { cls: 'cat-debts', amount: s.debts }, { cls: 'cat-saving', amount: s.saving }], full),
+      h('ul', { class: 'legend3' }, [['c-day', 'Day to day', s.day], ['cat-debts', 'Debts & bills', s.debts], ['cat-saving', 'Savings', s.saving]]
+        .map(([cls, label, v]) => h('li', { class: cls }, h('i'), label, h('b', { class: 'num' }, C.fmtRs(v)))))));
+
+  const parts = C.breakdown(m, ui.ringScope);
+  const where = section('Where it went',
+    seg('Show', [['day', 'Day to day'], ['all', 'Everything']], ui.ringScope, (v) => { ui.ringScope = v; redraw(); }),
+    parts.rows.length ? h('div', { class: 'ring-wrap' }, ring(parts.rows, parts.total, ui.ringScope === 'day' ? 'day to day' : 'all out'),
+      h('ul', { class: 'legend' }, parts.rows.map((r) => h('li', null, h('button', { class: catClass(r.key), 'aria-label': `${r.label}, ${C.fmtRs(r.amount)}. Show entries`, onclick: () => { ui.filter = r.key; go('activity'); } },
+        h('i'), h('span', { class: 'clip' }, r.label), h('b', { class: 'num' }, C.fmtShort(r.amount)))))))
+      : h('p', { class: 'empty' }, 'No spending yet.'));
+
+  const picked = ui.day && m.entries.filter((e) => e.date === ui.day && C.isDayKey(e.key));
+  const heat = section('Day by day', heatmap(cyc, today, ui.day, (d) => { ui.day = ui.day === d ? null : d; redraw(); }),
+    ui.day ? h('div', { class: 'list' }, h('p', { class: 'soft' }, `${C.dayTitle(ui.day, today)}: ${whole(C.sum(picked))} day to day`), picked.map((e) => entryRow(e, m)))
+      : h('p', { class: 'scale soft' }, 'Less', [1, 2, 3, 4, 5].map((n) => h('i', { class: `heat-${n}` })), 'More'),
+    cyc.outside > 0 && h('p', { class: 'soft' }, `${plural(cyc.outside, 'entry has a date', 'entries have dates')} far from this month, so not shown here. The totals include them. Check the dates in Activity.`));
+
+  const pay = s.unpaid.length > 0 && section('Still to pay',
+    h('div', { class: 'list' }, s.unpaid.slice(0, 4).map((p) => h('button', { class: 'row slim', onclick: () => go('plan') }, h('span', { class: 'grow clip' }, p.label), h('span', { class: 'num' }, C.fmtRs(p.remaining)))),
+      h('button', { class: 'row slim total', onclick: () => go('plan') }, h('span', { class: 'grow' }, s.unpaid.length > 4 ? `All ${s.unpaid.length} in the plan` : 'Total'), h('span', { class: 'num' }, C.fmtRs(s.toPay)))));
+
+  const latest = C.groupByDay(m.entries.filter(cyc.near)) // a mistyped year must not stay on top forever
+    .flatMap((g) => g.entries).slice(0, 5);
+  return [slab, h('div', { class: 'body' }, notices(all, m), pay, where, flow, heat,
+    section('Latest', latest.length ? h('div', { class: 'list' }, latest.map((e) => entryRow(e, m, true)), h('button', { class: 'text-btn', onclick: () => { ui.filter = null; go('activity'); } }, 'See all entries'))
+      : h('p', { class: 'empty' }, 'Nothing logged yet. Tap + to add the first entry.')))];
+}
+
+/* ---------- activity ---------- */
+export function activity() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const today = C.todayStr();
+  const results = h('div');
+  const draw = () => {
+    const q = C.norm(ui.query);
+    // A search looks through every month; browsing stays inside the chosen one.
+    const found = (q ? all : [m]).flatMap((x) => x.entries.filter((e) => (!ui.filter || e.key === ui.filter) && (!q || C.norm(e.activity).includes(q) || String(e.amount).startsWith(q))).map((e) => ({ ...e, home: x })));
+    const shown = C.groupByDay(found);
+    let left = 250; // shortcut: long searches show the newest 250; add paging if that is ever not enough
+    const groups = [];
+    for (const g of shown) { if (left <= 0) break; groups.push({ ...g, entries: g.entries.slice(0, left) }); left -= g.entries.length; }
+    const spent = C.sum(found.filter((e) => e.key !== 'income'));
+    results.replaceChildren(
+      h('p', { class: 'soft count' }, `${plural(found.length, 'entry', 'entries')}${q ? ' in all months' : ''}, ${C.fmtRs(spent)} out${left < 0 ? '. Showing the newest 250.' : ''}`),
+      ...groups.map((g) => h('section', { class: 'day' }, h('h2', null, C.dayTitle(g.date, today), g.date.slice(0, 4) !== today.slice(0, 4) && ` ${g.date.slice(0, 4)}`, h('span', { class: 'num soft' }, g.spent ? C.fmtRs(g.spent) : '')),
+        h('div', { class: 'list' }, g.entries.map(({ home: x, ...e }) => entryRow(e, x))))),
+      found.length ? '' : h('p', { class: 'empty' }, q || ui.filter ? 'No entries match.' : 'Nothing logged yet. Tap + to add the first entry.'));
+  };
+  const cats = m.categories.filter((c, i, l) => l.findIndex((x) => x.key === c.key) === i);
+  if (ui.filter && !cats.some((c) => c.key === ui.filter)) ui.filter = null;
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by category' }, [{ key: null, label: 'All' }, ...cats].map((c) => h('button', {
+    class: `chip ${c.key ? catClass(c.key) : ''}`, 'aria-pressed': String(ui.filter === c.key), onclick: () => { ui.filter = c.key; redraw(); },
+  }, c.key && icon(c.key), c.label)));
+  draw();
+  return [head('Activity', monthNav(all, m)), h('div', { class: 'body' },
+    h('div', { class: 'field' }, h('input', { type: 'search', placeholder: 'Search all months', 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
+    chips, results)];
+}
+
+/* ---------- insights ---------- */
+export function insights() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const today = C.todayStr();
+  const i = all.indexOf(m), prev = all[i - 1];
+  const p = C.pace(m, today), before = prev && C.pace(prev, today).average;
+  const s = C.summary(m, today), top = C.breakdown(m).rows[0], biggest = C.topActivities(m);
+  const tile = (label, value, note) => h('div', { class: 'tile' }, h('span', null, label), h('strong', null, value), h('small', null, note));
+  const recent = all.slice(Math.max(0, Math.min(i - 2, all.length - 6)), Math.max(0, Math.min(i - 2, all.length - 6)) + 6)
+    .map((x) => { const y = C.summary(x, today); return { id: x.id, year: x.year, month: x.month, day: y.day, committed: C.round2(y.out - y.day) }; });
+
+  const rows = C.compare(m, prev), day = rows.filter((r) => C.isDayKey(r.key)), fixed = rows.filter((r) => !C.isDayKey(r.key));
+  const scale = Math.max(1, ...day.flatMap((r) => [r.now, r.before]));
+  const compareRow = (r, max) => {
+    const diff = C.round2(r.now - r.before);
+    const word = !prev ? '' : diff === 0 ? 'same as before' : `${C.fmtShort(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}`;
+    return h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'clip grow' }, r.label), h('small', null, word), h('span', { class: 'num' }, C.fmtRs(r.now))), max && meter(catClass(r.key), r.now, max, prev && r.before));
+  };
+  return [head('Insights', monthNav(all, m)), h('div', { class: 'body' },
+    h('div', { class: 'tiles' },
+      tile('Daily average', whole(p.average), before ? `${whole(before)} in ${C.monthName(prev.year, prev.month)}` : 'day to day'),
+      tile('Highest day', p.top ? whole(p.top.spent) : 'None yet', p.top ? C.fmtDate(p.top.date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''),
+      tile('Top category', top ? top.label : 'None yet', top ? `${Math.round(top.share * 100)}% of day to day` : ''),
+      tile('Debts & bills', C.fmtRs(s.debts), s.out ? `${Math.round((s.debts / s.out) * 100)}% of all money out` : '')),
+    section('Spending by month', h('p', { class: 'soft key-line' }, h('span', { class: 'c-day' }, h('i'), 'Day to day'), h('span', { class: 'c-committed' }, h('i'), 'Debts, bills and savings')),
+      monthColumns(recent, m.id, setMonth)),
+    section(prev ? `Compared with ${C.monthName(prev.year, prev.month)}` : 'By category',
+      prev && h('p', { class: 'soft' }, `The upright mark is ${C.monthName(prev.year, prev.month)}${s.daysLeft ? `, all of it. ${C.monthName(m.year, m.month)} has ${plural(s.daysLeft, 'day')} to go.` : '.'}`),
+      day.length ? day.map((r) => compareRow(r, scale)) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
+      fixed.length > 0 && h('div', { class: 'cmp-fixed' }, fixed.map((r) => compareRow(r)))),
+    section('Biggest day-to-day activities', biggest.length ? h('ol', { class: 'big' }, biggest.map((a) => h('li', { class: catClass(a.key) },
+      h('span', { class: 'clip grow' }, a.label), h('small', null, a.count > 1 ? `${a.count} times` : 'once'), h('span', { class: 'num' }, C.fmtRs(a.amount)), meter(catClass(a.key), a.amount, biggest[0].amount))))
+      : h('p', { class: 'empty' }, 'Nothing logged yet.')))];
+}
+
+/* ---------- plan ---------- */
+export function plan() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const rows = m.plan, tracked = rows.filter((r) => r.tracks), fixed = rows.filter((r) => !r.tracks);
+  const s = C.summary(m, C.todayStr());
+  if (!rows.length) {
+    return [head('Plan', monthNav(all, m)), h('div', { class: 'body' }, h('p', { class: 'empty' }, `${C.monthLabel(m)} has no plan in the sheet. To add one, put a row with “Commitments”, “Amount” and “Remaining” below the totals, then list the items under it.`))];
+  }
+  const toggle = (p) => {
+    const set = (item, paid) => {
+      try { S.setPaid(m.id, item, paid); return true; } catch { toast('Not saved: this phone has no storage left for the app.'); return false; }
+    };
+    if (!set(p, !p.paid) || p.paid) return;
+    const key = m.categories.some((c) => c.key === 'debts') ? 'debts' : null;
+    saved('Marked paid', { label: 'Undo', run: () => set(p, false) },
+      p.remaining > 0 && { label: `Log ${C.fmtRs(p.remaining)}`, run: () => openEntry(null, m.id, { amount: p.remaining, activity: p.label.slice(0, 80), key }) });
+  };
+  return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
+    fixed.length > 0 && section('To pay',
+      h('p', { class: 'soft' }, s.toPay ? `${C.fmtRs(s.toPay)} still to pay, ${plural(s.unpaid.length, 'item')}` : 'Everything is paid.'),
+      h('div', { class: 'list' }, fixed.map((p) => h('button', { class: `row pay ${p.paid ? 'paid' : ''}`, role: 'checkbox', 'aria-checked': String(p.paid), onclick: () => toggle(p) },
+        h('span', { class: 'tick' }, p.paid && icon('check')), h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), !p.paid && p.remaining !== p.amount && h('small', null, `${C.fmtRs(p.remaining)} left of it`)), h('span', { class: 'num' }, C.fmtRs(p.amount)))))),
+    tracked.length > 0 && section('Budgets',
+      tracked.map((p) => h('div', { class: 'cmp' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`)),
+        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`)))))];
+}
+
+/* ---------- settings ---------- */
+const PALETTES = [['monsoon', 'Monsoon'], ['tea', 'Tea country'], ['araliya', 'Araliya']];
+
+function describe(op) {
+  const money = (e) => `${C.nameOf(e)}, ${C.fmtRs(e.amount)}`;
+  if (op.action === 'add') return `Add ${money(op)}`;
+  if (op.action === 'update') return `Change ${money(op.snap)} to ${money(op)}`;
+  if (op.action === 'remove') return `Delete ${money(op.snap)}`;
+  return `Mark ${op.label} as ${op.paid ? 'paid' : 'not paid'}`;
+}
+
+function failedRow(op) {
+  const live = op.snap && liveTarget(S.state, op);
+  const gone = op.snap && !live;
+  const reason = op.failed.code !== 'CONFLICT' ? op.failed.message
+    : gone ? 'This entry is no longer in the sheet.' : live ? `The sheet changed. It now says ${C.nameOf(live)}, ${C.fmtRs(live.amount)}, ${C.fmtDate(live.date)}.` : 'The sheet changed since you saw it.';
+  const editable = op.action === 'add' && REJECTED.includes(op.failed.code);
+  return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, reason),
+    h('div', { class: 'pair' },
+      h('button', { class: 'btn small quiet', onclick: () => { S.discardOp(op); toast('Discarded'); } }, 'Discard'),
+      editable && h('button', { class: 'btn small quiet', onclick: () => openEntry({ id: op.tmp, date: op.date, activity: op.activity, key: op.key, amount: op.amount, rejected: true }, op.monthId) }, 'Edit'),
+      gone && op.action === 'update' ? h('button', { class: 'btn small', onclick: () => { const { date, activity: a, key, amount } = op; S.discardOp(op); S.write({ action: 'add', monthId: op.monthId, date, activity: a, key, amount }); } }, 'Add as new')
+        : !(gone && op.action === 'remove') && h('button', { class: 'btn small', onclick: () => S.retryOp(op) }, op.failed.code === 'CONFLICT' ? 'Apply anyway' : 'Retry')));
+}
+
+/** docs/SETUP.md in short, for someone who has only this screen. */
+const SCRIPT_STEPS = [
+  'Open your sheet. To try it safely first, use File > Make a copy.',
+  'Choose Extensions > Apps Script. Replace what is in Code.gs with the file apps-script/Code.gs from the project folder.',
+  'In Project Settings, tick Show "appsscript.json" manifest file in editor. Replace that file with apps-script/appsscript.json too, then save.',
+  'Choose the function setup and press Run. Google warns that it is not verified, because it is your own script: choose Advanced > Go to the project > Allow.',
+  'Choose Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone. Requests without your code are refused.',
+  'Copy the web app address and reload the sheet. The menu Expense app appears, and may ask for that address.',
+];
+
+function connectForm() {
+  const error = h('p', { class: 'hint', role: 'status' });
+  const code = h('textarea', { rows: 3, 'aria-label': 'Connection code', placeholder: 'Paste the connection code', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+  const button = h('button', { class: 'btn', onclick: async () => {
+    button.disabled = true;
+    button.textContent = 'Connecting…';
+    error.textContent = '';
+    try { await S.connect(code.value); ui.monthId = null; toast('Connected to your sheet'); go('home'); } catch (e) { error.textContent = e.message; }
+    button.disabled = false;
+    button.textContent = 'Connect my sheet';
+  } }, 'Connect my sheet');
+  return h('div', { class: 'connect' }, h('ol', { class: 'steps' },
+    !S.state.needsAuth && h('li', null, 'On a computer, add the script to your sheet. You do this once.',
+      h('details', { open: ui.guide, ontoggle: (e) => { ui.guide = e.currentTarget.open; } }, h('summary', null, 'Show how'), h('ol', null, SCRIPT_STEPS.map((t) => h('li', null, t))))),
+    h('li', null, 'In the sheet on the computer, open the menu Expense app and choose Show connection code.'),
+    h('li', null, 'Send the code to yourself privately, for example in a Note. Treat it like a password.'),
+    h('li', null, 'On this iPhone, open the app from its Home Screen icon. No icon yet? In Safari, tap Share, then Add to Home Screen.'),
+    h('li', null, 'Paste the code here.')),
+  h('div', { class: 'field' }, code), error, button);
+}
+
+function settingsBody() {
+  const { state } = S;
+  const waiting = S.waitingOps(), failed = S.failedOps(), broken = S.months().filter((m) => !m.totalsOk);
+  const status = state.needsAuth ? 'The sheet no longer accepts this phone.' : state.net === 'busy' ? 'Syncing…' : state.netMessage || (state.lastSync ? `Last synced ${new Date(state.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not synced yet');
+  const fix = (m) => async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const res = await S.direct('fixTotals', { monthId: m.id });
+    toast(res.ok ? `${C.monthLabel(m)} totals fixed` : res.message);
+    b.disabled = false;
+  };
+  return [
+    S.isDemo() ? section('Connect your sheet', connectForm()) : section('Your sheet',
+      h('p', null, status), waiting.length > 0 && h('p', null, `${plural(waiting.length, 'change')} waiting to reach the sheet. ${waiting.length === 1 ? 'It is' : 'They are'} saved on this phone.`),
+      state.needsAuth ? connectForm() : h('button', { class: 'btn quiet', disabled: state.net === 'busy', onclick: () => S.sync() }, 'Sync now')),
+    failed.length > 0 && section('Not in the sheet', failed.map(failedRow)),
+    section('Appearance',
+      seg('Theme', [['system', 'System'], ['dark', 'Dark'], ['light', 'Light']], state.prefs.theme, (theme) => S.setPrefs({ theme })),
+      h('div', { class: 'palettes', role: 'group', 'aria-label': 'Palette' }, PALETTES.map(([id, name]) => h('button', { 'data-palette': id, 'aria-pressed': String(state.prefs.palette === id), onclick: () => S.setPrefs({ palette: id }) }, h('span', { class: 'swatch' }, h('i')), name)))),
+    broken.length > 0 && section('Totals that miss rows', h('p', { class: 'soft' }, 'The app always adds up the entries itself. In these tabs, the TOTALS row in the sheet leaves some rows out.'),
+      h('div', { class: 'list' }, broken.map((m) => h('div', { class: 'row' }, h('span', { class: 'grow' }, C.monthLabel(m)), h('button', { class: 'btn small', onclick: fix(m) }, 'Fix'))))),
+    section('Faster logging', h('p', { class: 'soft' }, 'This address opens straight on the add sheet. Use it in an iPhone shortcut and give the shortcut to Back Tap. iPhone opens it in Safari, not in the installed app, so connect your sheet once in Safari too.'), h('p', { class: 'address' }, new URL('#add', location.href.split('#')[0]).href)),
+    !S.isDemo() && h('button', { class: 'text-btn danger', onclick: () => openSheet('Disconnect this phone', (close) => h('div', { class: 'sheet-body' },
+      h('p', null, state.queue.length ? `${plural(state.queue.length, 'change')} not yet in the sheet will be lost. Everything already in the sheet stays there.` : 'Your sheet is not changed. The copy on this phone is removed.'),
+      h('button', { class: 'btn danger', onclick: () => { close(); S.disconnect(); ui.monthId = null; go('home'); } }, 'Disconnect'))) }, 'Disconnect this phone'),
+  ];
+}
+
+export function settings() {
+  return [h('header', { class: 'slab' }, h('div', { class: 'slab-top' }, h('button', { class: 'icon-btn', 'aria-label': 'Back to Home', onclick: () => go('home') }, icon('back')), h('div', { class: 'title' }, h('h1', null, 'Settings'), demoTag()))),
+    h('div', { class: 'body' }, settingsBody())];
+}
