@@ -89,10 +89,14 @@ export const nameOf = (e) => e.activity.trim() || 'No name';
 /** The plan's bills, and its budgets. Next to bills, Debts & bills is their sum and not one more budget. */
 export const billsOf = (month) => month.plan.filter((p) => !p.tracks);
 export const budgetsOf = (month) => month.plan.filter((p) => p.tracks && !(p.tracks === 'debts' && billsOf(month).length));
+/** The budget a bill counts inside: that of its own type. Without one it counts in Debts & bills. */
+export const homeOf = (month, bill) => bill.type && month.plan.find((p) => p.tracks === bill.type);
+/** What the unpaid bills of a type will still take from its budget. */
+export const heldFor = (month, key) => sum(billsOf(month).filter((p) => p.type === key && !p.paid && p.remaining > 0).map((p) => ({ amount: p.remaining })));
 /** Does the sheet's plan hold Debts & bills as an amount of its own, so that the bills count twice there? */
 export function billsApart(month) {
   const line = month.plan.find((p) => p.tracks === 'debts'), bills = billsOf(month);
-  return !!line && bills.length > 0 && (!line.group || line.amount !== sum(bills));
+  return !!line && bills.length > 0 && (!line.group || line.amount !== sum(bills.filter((p) => !homeOf(month, p))));
 }
 
 export function summary(month, today) {
@@ -117,7 +121,7 @@ export function summary(month, today) {
     b.spent = Math.max(b.spent, p.amount - p.remaining);
   }
   const tracked = Object.keys(budgets);
-  const planLeft = tracked.length ? round2(Object.values(budgets).reduce((s, b) => s + b.amount - b.spent, 0)) : Infinity;
+  const planLeft = tracked.length ? round2(Object.entries(budgets).reduce((s, [key, b]) => s + b.amount - b.spent - heldFor(month, key), 0)) : Infinity;
 
   const unpaid = month.plan.filter((p) => !p.tracks && !p.paid && p.remaining > 0);
   const toPay = round2(unpaid.reduce((s, p) => s + p.remaining, 0));
@@ -258,11 +262,11 @@ export function compare(month, previous) {
 
 /**
  * What the month already holds for a bill: `same` entries carry its name, `alike` ones start with it or the other way round
- * ("Rent partial" for "Rent"). `due` is what is still to be logged when the bill is paid.
+ * ("Rent partial" for "Rent"). `due` is what is still to be logged when the bill is paid. `keys`: where its entry can be.
  */
-export function billLogged(month, item, key) {
+export function billLogged(month, item, keys) {
   const name = norm(item.label), starts = (a, b) => a.startsWith(`${b} `);
-  const inKey = month.entries.filter((e) => e.key === key && e.amount > 0);
+  const inKey = month.entries.filter((e) => keys.includes(e.key) && e.amount > 0);
   const same = inKey.filter((e) => norm(e.activity) === name);
   const alike = inKey.filter((e) => { const a = norm(e.activity); return a && (starts(a, name) || starts(name, a)); });
   const rest = round2(item.amount - sum([...same, ...alike]));

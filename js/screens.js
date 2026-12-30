@@ -185,7 +185,7 @@ function bellList(close) {
     h('span', { class: 'grow' }, h('span', { class: 'label' }, text), small && h('small', null, small))), ...more);
   const rows = list.map((a) => {
     if (a.kind === 'bill') {
-      return row(activityMark(a.p.label, billKey(a.m)), a.p.label, [h('em', { class: a.days < 0 && 'late' }, C.dueText(a.date, today)), `, ${C.fmtRs(a.p.remaining)}`], () => planSheet(a.m, 'bill', a.p),
+      return row(activityMark(a.p.label, billKey(a.m, a.p)), a.p.label, [h('em', { class: a.days < 0 && 'late' }, C.dueText(a.date, today)), `, ${C.fmtRs(a.p.remaining)}`], () => planSheet(a.m, 'bill', a.p),
         h('button', { class: 'btn small', 'aria-label': `${a.p.label} is paid`, onclick: () => { close(); tick(a.m, a.p); } }, 'Paid'));
     }
     if (a.kind === 'bank') return row(mark('cash', 'saving'), `${plural(a.n, 'bank message')} to check`, 'Tap to add as entries', () => { go('home'); document.querySelector('.bank')?.scrollIntoView({ block: 'center' }); });
@@ -258,7 +258,7 @@ export function home() {
       : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
   const limits = C.budgetsOf(m);
-  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan')))));
+  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(m, p, `${p.label} budget`, () => go('plan')))));
 
   // Whatever month is on screen, bills due by tomorrow or up to a week late come first.
   const dated = C.dueBills(all, dayOf, today), urgent = dated.filter((b) => b.days <= 1 && b.days >= -7);
@@ -432,7 +432,8 @@ export function insights() {
 /** The category whose colour a bill has. */
 /** Ticks a bill of month `m` as paid or not paid, with its entry. */
 function tick(m, p) {
-  const key = billKey(m), where = C.monthName(m.year, m.month);
+  // Its type can have changed since it was logged, so its entry may still be under Debts & bills.
+  const key = billKey(m, p), keys = [key, 'debts'], where = C.monthName(m.year, m.month);
   const setPaid = (p, paid) => {
     try { S.setPaid(m.id, p, paid); return true; } catch { toast('Not saved: this phone has no storage left for the app.'); return false; }
   };
@@ -454,9 +455,9 @@ function tick(m, p) {
     saved(id ? `Paid. ${C.fmtRs(amount)} added to ${where}` : `Paid. Already in ${where}`, withFee, undo);
   };
   const unpay = (p) => {
-    const { same, alike } = C.billLogged(m, p, key), entry = same.findLast((e) => e.amount === p.amount || e.amount === C.round2(p.amount + C.BANK_FEE));
+    const { same, alike } = C.billLogged(m, p, keys), entry = same.findLast((e) => e.amount === p.amount || e.amount === C.round2(p.amount + C.BANK_FEE));
     if (!entry) { if (setPaid(p, false)) saved(same.length + alike.length ? `Marked as not paid. What you logged stays in ${where}` : 'Marked as not paid'); return; }
-    const { id, date, activity, amount } = entry, snap = { date, activity, key, amount };
+    const { id, date, activity, amount } = entry, snap = { date, activity, key: entry.key, amount };
     confirmDelete(`${p.label} is not paid?`, `Its entry in ${where}, ${C.fmtRs(amount)} on ${C.fmtDate(date)}, is deleted too.`, () => {
       if (!attempt({ action: 'remove', monthId: m.id, id, snap })) return 'Not saved: this phone has no storage left for the app.';
       setPaid(p, false);
@@ -465,7 +466,7 @@ function tick(m, p) {
   };
   if (p.paid) { unpay(p); return; }
   if (key === 'other') { if (setPaid(p, true)) openEntry(null, m.id, { amount: p.remaining, activity: p.label.slice(0, 80) }); return; } // no column for bills: the user picks one
-  const { same, alike, due, covered } = C.billLogged(m, p, key), found = [...same, ...alike];
+  const { same, alike, due, covered } = C.billLogged(m, p, keys), found = [...same, ...alike];
   if (!found.length || !(p.remaining > 0)) { pay(p, p.remaining); return; }
   if (covered && !alike.length) { pay(p, 0); return; }
   openSheet(`Already in ${where}?`, (close) => h('div', { class: 'sheet-body' },
@@ -480,8 +481,8 @@ function billRow(m, p, today, extra = '') {
   const due = day && C.dueText(date, today), part = !p.paid && p.remaining !== p.amount && `Left of ${C.fmtRs(p.amount)}`;
   return h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
     h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => tick(m, p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
-    h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}${due ? `, ${due}` : ''}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m)),
-      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), !p.paid && planLook(p).once && h('small', null, 'This month only')),
+    h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}${due ? `, ${due}` : ''}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m, p)),
+      h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), due && h('small', null, days <= 1 ? h('em', { class: days < 0 && 'late' }, due) : due, extra), part && h('small', null, part), p.type && h('small', null, catLabel(p.type)), !p.paid && planLook(p).once && h('small', null, 'This month only')),
       h('span', { class: 'num' }, C.fmtRs(p.paid ? p.amount : p.remaining))));
 }
 
@@ -505,12 +506,13 @@ async function startReminders(e) {
 /** What is remembered about a plan item: a budget's belongs to its category, a bill's to its name. */
 const planLook = (p) => (p.tracks ? S.looks()[`c:${p.tracks}`] : lookOf(p.label)) || {};
 
-const budgetRow = (p, label, onclick) => h('button', { class: 'row budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
+const budgetRow = (m, p, label, onclick) => h('button', { class: 'row budget', 'aria-label': `${label}, ${p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`}`, onclick }, mark(catIcon(p.tracks), colorOf(p.tracks)),
   h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`)),
-    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)}${planLook(p).once ? ', this month only' : ''}`)));
+    meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)}${C.heldFor(m, p.tracks) ? `, ${C.fmtRs(C.heldFor(m, p.tracks))} for bills` : ''}${planLook(p).once ? ', this month only' : ''}`)));
 /** A budget can have its own name in the sheet, so it also says which category it is about. */
 const catLabel = (key) => S.months().at(-1).categories.find((c) => c.key === key)?.label || key;
-const billKey = (m) => (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
+/** The category a bill is filed under: its own type, else Debts & bills. */
+const billKey = (m, p) => p?.type || (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
 
 /** Asks, then deletes a bill or budget. `after` runs once it is gone. */
 function deletePlan(m, item, after) {
@@ -592,8 +594,22 @@ function planSheet(m, kind, item) {
     } }, icon(catIcon(c.key)), c.label)));
     if (budget && !item) drawChips();
 
+    // The kind of spending a bill is. Its entry goes there when it is paid.
+    let type = budget ? null : billKey(m, item);
+    const typeHint = h('p', { class: 'soft', role: 'status' }), typeName = h('span', { class: 'value' });
+    const drawType = () => {
+      const home = type !== 'debts' && m.plan.find((p) => p.tracks === type), total = C.parseAmount(amount.input.value);
+      typeName.textContent = catLabel(type);
+      typeHint.textContent = !home ? '' : total > home.amount ? `More than your ${home.label} budget of ${C.fmtRs(home.amount)}, which it is part of.` : `Part of your ${home.label} budget of ${C.fmtRs(home.amount)}.`;
+      typeHint.hidden = !typeHint.textContent;
+    };
+    const types = !budget && billKey(m) === 'debts' && list(h('label', { class: 'form-row pick-row' }, h('span', null, 'Type'), typeName, icon('down'),
+      h('select', { 'aria-label': 'Type', onchange: (e) => { type = e.target.value; drawType(); drawLook(); } }, m.categories.filter((c, i, l) => c.key !== 'income' && l.findIndex((x) => x.key === c.key) === i)
+        .sort((a, b) => (b.key === 'debts') - (a.key === 'debts')).map((c) => h('option', { value: c.key, selected: c.key === type }, c.label)))), typeHint);
+    if (types) { amount.input.addEventListener('input', drawType); drawType(); }
+
     // A budget's look is its category's, so it shows wherever that category does. A bill has an icon only.
-    const chosen = {}, target = () => (budget ? item?.tracks || key : billKey(m));
+    const chosen = {}, target = () => (budget ? item?.tracks || key : type);
     const now = () => ({ icon: chosen.icon || (budget ? catIcon(target()) : activityIcon(nameInput.value, target())), color: chosen.color || colorOf(target()) });
     const face = h('button', { 'aria-label': 'Choose an icon', onclick: () => pickIcon(now().icon, now().color, (x) => { chosen.icon = x; drawLook(); }) });
     const swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Colour' }), shared = h('p', { class: 'soft' });
@@ -611,8 +627,8 @@ function planSheet(m, kind, item) {
     const keepLook = (label) => {
       const once = plan.once || undefined;
       if (budget) { if (chosen.icon || chosen.color || S.looks()[`c:${target()}`]?.once !== once) S.setLook(`c:${target()}`, { ...chosen, once }); return; }
-      const now = lookOf(label), news = { once, ...chosen, day: plan.day, time: plan.day && plan.time, early: plan.day && plan.early, transfer: plan.transfer || undefined };
-      if (chosen.icon || ['once', 'day', 'time', 'early', 'transfer'].some((k) => now[k] !== news[k])) S.setLook(activityId(label), news);
+      const now = lookOf(label), news = { once, ...chosen, day: plan.day, time: plan.day && plan.time, early: plan.day && plan.early, transfer: plan.transfer || undefined, type: ['debts', 'other'].includes(type) ? undefined : type };
+      if (chosen.icon || ['once', 'day', 'time', 'early', 'transfer', 'type'].some((k) => now[k] !== news[k])) S.setLook(activityId(label), news);
     };
 
     const send = async (button, busy, action, payload, done) => {
@@ -633,6 +649,8 @@ function planSheet(m, kind, item) {
       if (!(total > 0 && total <= 1e9)) { error.textContent = 'Type an amount above zero.'; return; }
       const payload = { label, amount: total };
       if (key) payload.tracks = key;
+      // Only when it matters: the sheet then puts the bill into that type's budget.
+      if (types && (type !== billKey(m, item) || (type !== 'debts' && label !== item?.label))) payload.type = type;
       if (left) {
         // Untouched, it follows the new amount: the sheet keeps what was already paid.
         const rest = C.parseAmount(left.input.value);
@@ -641,13 +659,13 @@ function planSheet(m, kind, item) {
           payload.remaining = rest;
         }
       }
-      if (item && label === item.label && total === item.amount && payload.remaining == null) { close(); keepLook(label); return; }
+      if (item && label === item.label && total === item.amount && payload.remaining == null && !payload.type) { close(); keepLook(label); return; }
       send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => { keepLook(label); toast(item ? `Saved ${label}` : `Added ${label}`); });
     } }, item ? 'Save' : 'Add');
     const remove = item && h('button', { class: 'more danger', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
     const buttons = [save, remove].filter(Boolean);
     return [h('div', { class: 'sheet-body' }, budget && !item && chips,
-      list(h('div', { class: 'form-row name' }, face, nameInput), amount.field, left && left.field),
+      list(h('div', { class: 'form-row name' }, face, nameInput), amount.field, left && left.field), types,
       budget && list(h('div', { class: 'form-row colour' }, h('span', null, 'Colour'), swatches, shared)),
       list(repeat, !budget && [due, days, when, transfer]), remove && list(remove)),
     h('div', { class: 'sheet-foot' }, error, save)];
@@ -671,18 +689,20 @@ export function plan() {
   const s = C.summary(m, C.todayStr());
   const canBudget = freeCategories(m).length > 0;
   const add = (label, kind) => h('button', { class: 'btn quiet with-icon', onclick: () => planSheet(m, kind) }, icon('plus'), label);
-  const billed = C.sum(fixed);
+  const billed = C.sum(fixed), inside = fixed.filter((p) => !C.homeOf(m, p)), elsewhere = fixed.filter((p) => C.homeOf(m, p));
+  const rows = (bills) => list(bills.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p))));
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'card lift summary' }, h('p', { class: 'hero-line' }, h('strong', null, C.fmtRs(s.toPay)), s.toPay ? `${plural(s.unpaid.length, 'bill')} to pay` : fixed.length ? 'Everything is paid' : 'No bills planned'),
       billed > 0 && [meter('c-day', billed - s.toPay, billed), h('p', { class: 'soft' }, `${C.fmtRs(C.round2(billed - s.toPay))} of ${C.fmtRs(billed)} is paid`)]),
-    h('section', null, h('div', { class: 'section-head' }, h('h2', null, billKey(m) === 'debts' ? catLabel('debts') : 'Bills'), billed > 0 && h('span', { class: 'num soft' }, C.fmtRs(billed))),
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, billKey(m) === 'debts' ? catLabel('debts') : 'Bills'), inside.length > 0 && h('span', { class: 'num soft' }, C.fmtRs(C.sum(inside)))),
       C.billsApart(m) && h('div', { class: 'card notice' }, h('p', null, 'Your sheet counts these bills twice: one by one, and again in its own Debts & bills line.'), h('button', { class: 'btn small', onclick: (e) => groupBills(e, m) }, 'Fix it')),
       reminderTip(m),
-      fixed.length > 0 && list(fixed.map((p) => swipeRow(billRow(m, p, C.todayStr()), () => deletePlan(m, p)))),
+      inside.length > 0 && rows(inside),
+      elsewhere.length > 0 && [h('div', { class: 'section-head sub' }, h('h3', null, 'Part of your budgets'), h('span', { class: 'num soft' }, C.fmtRs(C.sum(elsewhere)))), rows(elsewhere)],
       add('Add a bill', 'bill')),
     section('Budgets',
       !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
-      tracked.length > 0 && list(tracked.map((p) => swipeRow(budgetRow(p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p)))),
+      tracked.length > 0 && list(tracked.map((p) => swipeRow(budgetRow(m, p, `Change the ${p.label} budget`, () => planSheet(m, 'budget', p)), () => deletePlan(m, p)))),
       canBudget && add('Add a budget', 'budget')))];
 }
 
