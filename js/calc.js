@@ -172,6 +172,12 @@ export function tightBudgets(months, today) {
     .sort((a, b) => b.used - a.used);
 }
 
+/** The month that ended last week or less ago, to look back on. */
+export function monthOver(months, today) {
+  const [year, month, day] = today.split('-').map(Number);
+  return day <= 7 ? months.find((m) => m.entries.length && nextMonth(m).year === year && nextMonth(m).month === month) : undefined;
+}
+
 /** The month shown at launch: the newest one, but not a tab made more than a month ahead. */
 export function launchMonth(months, today) {
   const [year, month] = today.split('-').map(Number), limit = monthStart(nextMonth({ year, month }));

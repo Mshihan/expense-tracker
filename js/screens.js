@@ -10,7 +10,7 @@ import { water } from './water.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
-import { alerts, canNotify, countOf, dayOf, dueSoon, ringOf, sawBudget, setHour, turnOff, turnOn, whenOf } from './remind.js';
+import { alerts, canNotify, countOf, dayOf, dueSoon, ringOf, sawBudget, sawMonth, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
 export const ui = { monthId: null, day: null, ringScope: 'money', insight: 'days', query: '', filter: null, allMonths: false, when: null, limit: 250, guide: false };
@@ -163,6 +163,11 @@ function bellList(close) {
       return row(mark(catIcon(a.p.tracks), colorOf(a.p.tracks)), a.over ? `${a.p.label} is over budget` : a.used >= 100 ? `${a.p.label} is used up` : `${a.p.label} is ${a.used}% used`,
         a.over ? h('em', { class: 'late' }, `${C.fmtRs(-a.p.remaining)} over ${C.fmtRs(a.p.amount)}`) : `${C.fmtRs(a.p.remaining)} left of ${C.fmtRs(a.p.amount)}`, () => { sawBudget(a); setMonth(a.m.id); go('plan'); },
         h('button', { class: 'icon-btn', 'aria-label': `Hide the warning about ${a.p.label}`, onclick: () => { close(); sawBudget(a); } }, icon('close')));
+    }
+    if (a.kind === 'month') {
+      const { left, income, out } = C.summary(a.m, today);
+      return row(mark('calendar', left < 0 ? 'red' : 'saving'), `${C.monthLabel(a.m).split(' ')[0]}: ${C.fmtRs(Math.abs(left))} ${left < 0 ? 'overspent' : 'left'}`, `${C.fmtRs(income)} came in, ${C.fmtRs(out)} went out`, () => { sawMonth(a.m); setMonth(a.m.id); go('insights'); },
+        h('button', { class: 'icon-btn', 'aria-label': `Hide the summary of ${C.monthLabel(a.m)}`, onclick: () => { close(); sawMonth(a.m); } }, icon('close')));
     }
     if (a.kind === 'bank') return row(mark('cash', 'saving'), `${plural(a.n, 'bank message')} to check`, 'Tap to add as entries', () => { go('home'); document.querySelector('.bank')?.scrollIntoView({ block: 'center' }); });
     if (a.kind === 'failed') return row(mark('other', 'red'), `${plural(a.n, 'change')} did not reach the sheet`, 'Tap to see why', () => go('settings/sheet'));
@@ -911,7 +916,7 @@ function remindersPage() {
     toast((await run()) || done);
     b.disabled = false;
   };
-  const about = note('Tap a scheduled record in Plan to set its day and time. Until you tick it, you are reminded once a day, for three days at most. You are also told when a budget is 80% used, and when it goes over.');
+  const about = note('Tap a scheduled record in Plan to set its day and time. Until you tick it, you are reminded once a day, for three days at most. You are also told when a budget is 80% used, and when it goes over, and how the month went on the 1st of the next.');
   if (!remind && !canNotify()) return [card(h('p', null, 'To turn reminders on, open the app from its icon on your Home Screen. iPhone does not allow notifications in Safari.')), about];
   return [list(switchRow('bell', 'Reminders on this device', null, Boolean(remind), remind ? act(turnOff, 'Reminders are off') : startReminders)), about,
     remind && section('Usual time', card(seg('Usual time', [8, 12, 18].map((n) => [n, hourName(n)]), remind.hour, async (hour) => toast((await setHour(hour)) || 'Saved. A test is on its way.'))), note('For scheduled records without a time of their own.')),

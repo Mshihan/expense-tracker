@@ -54,17 +54,22 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') e.waitUntil(new Promise((done) => setTimeout(done, 3000)).then(refresh));
 });
 
-// What the sheet's script last had to say about budgets. Asked for, as the push has no content. Null when the sheet could not be reached.
-async function budgets({ link }) {
+// What the sheet's script last had to say about budgets and the month that ended. Asked for, as the push has no content. Null when the sheet could not be reached.
+async function askSheet({ link }) {
   if (!link) return { list: [] };
-  const cache = await caches.open('bills'), note = new URL('warned.json', self.registration.scope).href;
+  const cache = await caches.open('bills');
+  // Is this the first time this phone hears it?
+  const isNew = async (name, at) => {
+    const note = new URL(name, self.registration.scope).href, last = await cache.match(note).then((r) => r?.json());
+    if (at !== last) await cache.put(note, new Response(JSON.stringify(at)));
+    return at !== last;
+  };
+  const recent = (at) => Date.now() - at < 432e5;
   try {
     const res = await fetch(link.url, { method: 'POST', body: JSON.stringify({ action: 'warnings', key: link.key }), signal: AbortSignal.timeout(15000) });
-    const { ok, at, list } = await res.json();
+    const { ok, at, list, summary } = await res.json();
     if (!ok) return null;
-    const isNew = at !== await cache.match(note).then((r) => r?.json());
-    await cache.put(note, new Response(JSON.stringify(at)));
-    return { list, isNew, recent: Date.now() - at < 432e5 };
+    return { list, isNew: await isNew('warned.json', at), recent: recent(at), over: summary && recent(summary.at) && { ...summary, isNew: await isNew('summed.json', summary.at) } };
   } catch { return null; }
 }
 const rupees = (n) => `Rs ${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -86,14 +91,20 @@ async function remind() {
   const badge = (labels) => self.navigator?.setAppBadge?.(others + bills.filter((b) => b.days <= 1 && b.days >= -7).length + new Set(labels).size).catch(() => {});
   await badge(tight);
   if (first) await show(when(first), `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}`, 'bills');
-  const news = await budgets(kept);
+  const news = await askSheet(kept), over = news?.over, quiet = !first && !(news?.list.length && news.isNew) && !over?.isNew;
   // Shown before: only again when there is nothing else to say, as every push has to show something.
-  if (news?.list.length && (news.isNew || (!first && news.recent))) {
+  if (over && (over.isNew || quiet)) {
+    if (over.isNew) await badge([...tight, over.month]);
+    const { month, came, went, left, change, since } = over;
+    await show(`${month}: ${rupees(left)} ${left < 0 ? 'overspent' : 'left'}`, `${rupees(came)} came in, ${rupees(went)} went out.${change ? ` ${change.label} changed most: ${rupees(change.spent)}, ${rupees(change.more)} ${change.more > 0 ? 'more' : 'less'} than in ${since}.` : ''}`, 'month');
+  }
+  if (news?.list.length && (news.isNew || (quiet && news.recent))) {
     const [worst, ...more] = news.list, { amount, left, days } = worst;
     if (news.isNew) await badge([...tight, ...news.list.map((b) => b.label)]);
     await show(used(worst), `${left < 0 ? `${rupees(left)} more than the ${rupees(amount)} you planned` : `${rupees(left)} left of ${rupees(amount)}`}, ${days > 0 ? `${days} ${days === 1 ? 'day' : 'days'} to go` : 'last day of the month'}.${more.length ? ` Also: ${more.map(used).join('. ')}.` : ''}`, 'budgets');
-  } else if (!first && news) await show('Reminders are working', 'Nothing needs you right now.', 'bills');
-  else if (!first) await show('Something is new in Expenses', 'Tap to see it.', 'bills');
+  } else if (first || over) return;
+  else if (news) await show('Reminders are working', 'Nothing needs you right now.', 'bills');
+  else await show('Something is new in Expenses', 'Tap to see it.', 'bills');
 }
 self.addEventListener('push', (e) => e.waitUntil(remind()));
 self.addEventListener('notificationclick', (e) => {

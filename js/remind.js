@@ -1,5 +1,5 @@
 // Bill notifications. The sheet's script sends an empty push when a bill's time has come; sw.js writes the words.
-import { dueBills, fmtRs, norm, tightBudgets, todayStr } from './calc.js';
+import { dueBills, fmtRs, monthOver, norm, tightBudgets, todayStr } from './calc.js';
 import { expected, lookOf } from './look.js';
 import * as S from './store.js';
 
@@ -53,7 +53,9 @@ export async function renew() {
 const seen = () => S.state.prefs.seen || [];
 const tightId = ({ m, p, over }) => `${m.id}:${norm(p.label)}:${over ? 2 : 1}`;
 /** A budget warning is shown until it was looked at; going over is a new one. */
-export const sawBudget = (b) => S.setPrefs({ seen: [...seen(), tightId(b)].slice(-40) });
+const saw = (id) => S.setPrefs({ seen: [...seen(), id].slice(-40) });
+export const sawBudget = (b) => saw(tightId(b));
+export const sawMonth = (m) => saw(`over:${m.id}`);
 
 /** What waits for the user: the bell's list. `n` is what each adds to the count. */
 export function alerts() {
@@ -62,6 +64,8 @@ export function alerts() {
   add('failed', S.failedOps().length);
   dueSoon(today).filter((b) => b.days <= 1 && b.days >= -7).forEach((b) => add('bill', 1, b));
   tightBudgets(months, today).filter((b) => !seen().includes(tightId(b))).forEach((b) => add('budget', 1, b));
+  const ended = monthOver(months, today);
+  add('month', ended && !seen().includes(`over:${ended.id}`) ? 1 : 0, { m: ended });
   add('bank', S.bankWaiting().length);
   const month = months.at(-1), bare = month && !S.state.prefs.noDays ? month.plan.filter((p) => !p.tracks && !p.paid && !dayOf(p.label)) : [];
   add('days', bare.length ? 1 : 0, { bills: bare.length, m: month });
