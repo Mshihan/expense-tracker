@@ -54,10 +54,26 @@ self.addEventListener('fetch', (e) => {
   if (e.request.mode === 'navigate') e.waitUntil(new Promise((done) => setTimeout(done, 3000)).then(refresh));
 });
 
-// Bill reminders. The push has no content; the bills come from what the app noted on this device.
+// What the sheet's script last had to say about budgets. Asked for, as the push has no content. Null when the sheet could not be reached.
+async function budgets({ link }) {
+  if (!link) return { list: [] };
+  const cache = await caches.open('bills'), note = new URL('warned.json', self.registration.scope).href;
+  try {
+    const res = await fetch(link.url, { method: 'POST', body: JSON.stringify({ action: 'warnings', key: link.key }), signal: AbortSignal.timeout(15000) });
+    const { ok, at, list } = await res.json();
+    if (!ok) return null;
+    const isNew = at !== await cache.match(note).then((r) => r?.json());
+    await cache.put(note, new Response(JSON.stringify(at)));
+    return { list, isNew, recent: Date.now() - at < 432e5 };
+  } catch { return null; }
+}
+const rupees = (n) => `Rs ${Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+const used = ({ label, amount, left }) => (left < 0 ? `${label} is over budget` : left ? `${label} is ${Math.floor((1 - left / amount) * 100 + 1e-6)}% used` : `${label} is used up`);
+
+// Reminders. The push has no content; the bills come from what the app noted on this device.
 async function remind() {
   const kept = await caches.open('bills').then((c) => c.match(new URL('bills.json', self.registration.scope).href)).then((r) => (r ? r.json() : {})).catch(() => ({}));
-  const { bills: noted = [], others = 0 } = Array.isArray(kept) ? { bills: kept } : kept; // a list: noted by the app before it had a bell
+  const { bills: noted = [], others = 0, budgets: tight = [] } = Array.isArray(kept) ? { bills: kept } : kept; // a list: noted by the app before it had a bell
   const now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const bills = noted.map((b) => ({ time: '00:00', early: 1, ...b, days: Math.round((Date.parse(b.date) - today) / 864e5) }));
@@ -65,11 +81,19 @@ async function remind() {
   const due = bills.filter((b) => (b.days === b.early || (b.days <= 0 && b.days >= -3)) && b.time <= clock).sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : a.days - b.days));
   const when = ({ label, days, income }) => `${label} is ${days === 1 ? `${income ? 'expected' : 'due'} tomorrow` : days > 1 ? `${income ? 'expected' : 'due'} in ${days} days` : days === 0 ? `${income ? 'expected' : 'due'} today` : `${-days} ${days === -1 ? 'day' : 'days'} late`}`;
   const [first, ...rest] = due;
-  const title = first ? when(first) : 'Reminders are working';
-  const body = first ? `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}` : 'Nothing needs you right now.';
+  const show = (title, body, tag) => self.registration.showNotification(title, { body, tag, icon: 'icons/icon-192.png' });
   // The same count as the bell on Home.
-  await self.navigator?.setAppBadge?.(others + bills.filter((b) => b.days <= 1 && b.days >= -7).length).catch(() => {});
-  await self.registration.showNotification(title, { body, tag: 'bills', icon: 'icons/icon-192.png' });
+  const badge = (labels) => self.navigator?.setAppBadge?.(others + bills.filter((b) => b.days <= 1 && b.days >= -7).length + new Set(labels).size).catch(() => {});
+  await badge(tight);
+  if (first) await show(when(first), `${first.amount}. ${rest.length ? `Also: ${rest.map(when).join('. ')}.` : 'Tap to tick it off.'}`, 'bills');
+  const news = await budgets(kept);
+  // Shown before: only again when there is nothing else to say, as every push has to show something.
+  if (news?.list.length && (news.isNew || (!first && news.recent))) {
+    const [worst, ...more] = news.list, { amount, left, days } = worst;
+    if (news.isNew) await badge([...tight, ...news.list.map((b) => b.label)]);
+    await show(used(worst), `${left < 0 ? `${rupees(left)} more than the ${rupees(amount)} you planned` : `${rupees(left)} left of ${rupees(amount)}`}, ${days > 0 ? `${days} ${days === 1 ? 'day' : 'days'} to go` : 'last day of the month'}.${more.length ? ` Also: ${more.map(used).join('. ')}.` : ''}`, 'budgets');
+  } else if (!first && news) await show('Reminders are working', 'Nothing needs you right now.', 'bills');
+  else if (!first) await show('Something is new in Expenses', 'Tap to see it.', 'bills');
 }
 self.addEventListener('push', (e) => e.waitUntil(remind()));
 self.addEventListener('notificationclick', (e) => {

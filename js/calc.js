@@ -163,6 +163,15 @@ export function cycle(month, today) {
   return { start, end, days, outside: month.entries.filter((e) => !near(e)).length, near };
 }
 
+/** Day-to-day budgets of the open months with a fifth or less left, as the sheet's script warns about them. The tightest first. */
+export function tightBudgets(months, today) {
+  const [year, month] = today.split('-').map(Number), limit = monthStart(nextMonth({ year, month }));
+  return months.filter((m) => monthEnd(m) >= today && monthStart(m) <= limit).flatMap((m) => m.plan
+    .filter((p) => p.tracks && isDayKey(p.tracks) && p.amount > 0 && p.remaining <= p.amount * 0.2 + 0.005)
+    .map((p) => ({ m, p, over: p.remaining < -0.005, used: Math.floor((1 - p.remaining / p.amount) * 100 + 1e-6) })))
+    .sort((a, b) => b.used - a.used);
+}
+
 /** The month shown at launch: the newest one, but not a tab made more than a month ahead. */
 export function launchMonth(months, today) {
   const [year, month] = today.split('-').map(Number), limit = monthStart(nextMonth({ year, month }));

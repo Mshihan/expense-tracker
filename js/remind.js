@@ -1,5 +1,5 @@
 // Bill notifications. The sheet's script sends an empty push when a bill's time has come; sw.js writes the words.
-import { dueBills, fmtRs, todayStr } from './calc.js';
+import { dueBills, fmtRs, norm, tightBudgets, todayStr } from './calc.js';
 import { expected, lookOf } from './look.js';
 import * as S from './store.js';
 
@@ -50,12 +50,18 @@ export async function renew() {
   if (remind && !remind.often) await setHour(remind.hour);
 }
 
+const seen = () => S.state.prefs.seen || [];
+const tightId = ({ m, p, over }) => `${m.id}:${norm(p.label)}:${over ? 2 : 1}`;
+/** A budget warning is shown until it was looked at; going over is a new one. */
+export const sawBudget = (b) => S.setPrefs({ seen: [...seen(), tightId(b)].slice(-40) });
+
 /** What waits for the user: the bell's list. `n` is what each adds to the count. */
 export function alerts() {
   const today = todayStr(), months = S.months(), out = [], add = (kind, n, more) => { if (n) out.push({ kind, n, ...more }); };
   add('auth', S.state.needsAuth ? 1 : 0);
   add('failed', S.failedOps().length);
   dueSoon(today).filter((b) => b.days <= 1 && b.days >= -7).forEach((b) => add('bill', 1, b));
+  tightBudgets(months, today).filter((b) => !seen().includes(tightId(b))).forEach((b) => add('budget', 1, b));
   add('bank', S.bankWaiting().length);
   const month = months.at(-1), bare = month && !S.state.prefs.noDays ? month.plan.filter((p) => !p.tracks && !p.paid && !dayOf(p.label)) : [];
   add('days', bare.length ? 1 : 0, { bills: bare.length, m: month });
@@ -71,7 +77,10 @@ export async function noteBills() {
   const bills = S.isDemo() ? [] : dueSoon(today).filter((b) => b.days >= -7 && b.days < 60);
   const text = JSON.stringify({
     bills: bills.map((b) => ({ label: b.p.label, amount: fmtRs(b.p.remaining), date: b.date, income: b.p.income, ...whenOf(b.p.income ? b.p : lookOf(b.p.label)) })),
-    others: countOf(list.filter((a) => a.kind !== 'bill')),
+    others: countOf(list.filter((a) => a.kind !== 'bill' && a.kind !== 'budget')),
+    budgets: list.filter((a) => a.kind === 'budget').map((a) => a.p.label),
+    // An entry can come from elsewhere, so after a push sw.js asks the sheet which budget it is about.
+    link: S.isDemo() || !S.state.bank.warn ? undefined : { url: S.state.conn.u, key: S.state.bank.warn },
   });
   if (text === noted || !('caches' in window)) return;
   noted = text;

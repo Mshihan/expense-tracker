@@ -13,7 +13,7 @@ const SHAPE = {
   months: (v) => (Array.isArray(v) && v.every((m) => lists(m, 'entries', 'categories', 'plan')) ? v : null),
   queue: (v) => (Array.isArray(v) ? v.filter(isOp) : null), // one broken write must not cost the others
   lastSync: (v) => (Number.isFinite(v) ? v : null),
-  prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon', noTip: v.noTip === true, noDays: v.noDays === true, folded: Array.isArray(v.folded) ? v.folded.filter((k) => typeof k === 'string') : [] } : null),
+  prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon', noTip: v.noTip === true, noDays: v.noDays === true, folded: Array.isArray(v.folded) ? v.folded.filter((k) => typeof k === 'string') : [], seen: Array.isArray(v.seen) ? v.seen.filter((k) => typeof k === 'string') : [] } : null),
   remind: (v) => (isObj(v) && isObj(v.device) && Number.isInteger(v.hour) ? v : null),
   partPaid: (v) => (isObj(v) ? v : null),
   bank: (v) => (lists(v, 'items') && v.items.every((i) => typeof i.text === 'string') ? v : null),
@@ -78,7 +78,7 @@ export function setRemind(remind) {
 }
 /** A request that is neither queued nor about a month. Never throws. */
 export const ask = (action, payload) => call(state.conn, { action, ...payload });
-const bankOf = (res) => ({ key: res.bankKey || '', quick: res.quickKey || '', items: res.bank || [] }); // an older script sends neither
+const bankOf = (res) => ({ key: res.bankKey || '', quick: res.quickKey || '', warn: res.warnKey || '', items: res.bank || [] }); // an older script sends neither
 
 export const isDemo = () => !state.conn;
 export const failedOps = () => state.queue.filter((op) => op.failed);
