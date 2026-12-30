@@ -1,5 +1,6 @@
 // Charts as plain SVG/HTML. Colours come from CSS classes; every value is also available as text.
-import { h, catClass } from './dom.js';
+import { h } from './dom.js';
+import { catClass } from './look.js';
 import { fmtRs, fmtShort, fmtDate, weekday, monthName, monthLabel } from './calc.js';
 
 const median = (list) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };

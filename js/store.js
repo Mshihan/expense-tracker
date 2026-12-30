@@ -16,6 +16,8 @@ const SHAPE = {
   prefs: (v) => (isObj(v) ? { theme: ['dark', 'light'].includes(v.theme) ? v.theme : 'system', palette: ['tea', 'araliya'].includes(v.palette) ? v.palette : 'monsoon' } : null),
   partPaid: (v) => (isObj(v) ? v : null),
   bank: (v) => (lists(v, 'items') && v.items.every((i) => typeof i.text === 'string') ? v : null),
+  looks: (v) => (isObj(v) && Object.values(v).every(isObj) ? v : null),
+  looksNew: (v) => SHAPE.looks(v),
   bankDone: (v) => (Array.isArray(v) ? v.filter((id) => typeof id === 'string') : null),
 };
 const load = (k, fallback) => { try { return SHAPE[k](JSON.parse(localStorage.getItem(`et.${k}`))) ?? fallback; } catch { return fallback; } };
@@ -30,6 +32,8 @@ export const state = {
   bank: load('bank', { key: '', items: [] }), // bank texts waiting for the user, and the key that lets a shortcut add more
   bankDone: load('bankDone', []), // dealt with here, not yet deleted at the sheet
   prefs: load('prefs', { theme: 'system', palette: 'monsoon' }),
+  looks: conn ? load('looks', {}) : {}, // icons and colours, as the script keeps them
+  looksNew: conn ? load('looksNew', {}) : {}, // chosen here, not yet at the sheet
   net: 'idle', // idle | busy | offline | error
   needsAuth: false,
   netMessage: '',
@@ -49,6 +53,19 @@ export function bankDone(id, done = true) {
 function setBank(bank, bankDone) {
   Object.assign(state, { bank, bankDone });
   try { save('bank', bank); save('bankDone', bankDone); } catch { /* shown again after a restart */ }
+  emit();
+}
+/** { 'a:tea': { icon }, 'c:petrol': { icon, color } } */
+export const looks = () => ({ ...state.looks, ...state.looksNew });
+export function setLook(id, look) {
+  const next = { ...looks()[id], ...look };
+  if (isDemo()) { state.looks = { ...state.looks, [id]: next }; emit(); return; }
+  putLooks(state.looks, { ...state.looksNew, [id]: next });
+  sync({ refresh: false });
+}
+function putLooks(all, unsent) {
+  Object.assign(state, { looks: all, looksNew: unsent });
+  try { save('looks', all); save('looksNew', unsent); } catch { /* still shown until a restart */ }
   emit();
 }
 const bankOf = (res) => ({ key: res.bankKey || '', items: res.bank || [] }); // an older script sends neither
@@ -131,6 +148,7 @@ function failNet(res) {
   setNet(res.code === 'OFFLINE' ? 'offline' : 'error', res.message || 'Sync failed.');
 }
 
+let looksRefused = false;
 let running = null, retryTimer = 0, refreshWanted = false;
 
 /** Sends waiting writes in order, then refreshes. Only one run at a time. */
@@ -162,6 +180,15 @@ async function run() {
       if (!go) { failNet(res); return false; }
       continue;
     }
+    const fresh = state.looksNew;
+    if (Object.keys(fresh).length && !looksRefused) {
+      const res = await call(me, { action: 'sync', ids: [], looks: fresh });
+      if (state.conn !== me) return false;
+      if (!res.ok && !Q.REJECTED.includes(res.code)) { failNet(res); return false; }
+      looksRefused = !res.looks; // a script from before icons: keep them on this phone and ask again next launch
+      if (res.looks) putLooks(res.looks, Object.fromEntries(Object.entries(state.looksNew).filter(([id, look]) => look !== fresh[id])));
+      continue;
+    }
     if (!refreshWanted) break;
     refreshWanted = false;
     const told = state.bankDone;
@@ -169,6 +196,7 @@ async function run() {
     if (state.conn !== me) return false;
     if (!res.ok) { refreshWanted = true; failNet(res); return false; }
     setBank(bankOf(res), state.bankDone.filter((id) => !told.includes(id)));
+    if (res.looks) putLooks(res.looks, state.looksNew);
     state.lastSync = Date.now();
     save('lastSync', state.lastSync);
     pull();
@@ -257,12 +285,14 @@ export async function connect(code) {
   pull();
   Object.assign(state, { conn: next, needsAuth: false, net: 'idle', netMessage: '' });
   setBank(bankOf(res), []);
+  looksRefused = false;
+  putLooks(res.looks || {}, {});
   commit({ ...state, ...Q.relink({ months: res.months, queue: state.queue }) });
   if (state.queue.length) sync({ refresh: false });
 }
 
 export function disconnect() {
-  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid', 'bank', 'bankDone']) localStorage.removeItem(`et.${k}`);
-  Object.assign(state, { bank: { key: '', items: [] }, bankDone: [], conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
+  for (const k of ['conn', 'months', 'queue', 'lastSync', 'partPaid', 'bank', 'bankDone', 'looks', 'looksNew']) localStorage.removeItem(`et.${k}`);
+  Object.assign(state, { bank: { key: '', items: [] }, bankDone: [], looks: {}, looksNew: {}, conn: null, needsAuth: false, net: 'idle', netMessage: '', lastSync: null });
   commit({ ...state, months: demoMonths(todayStr()), queue: [] });
 }

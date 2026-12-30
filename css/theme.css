@@ -50,6 +50,10 @@
 .cat-sport { --c: light-dark(#928d0d, #8bab1e); }
 .cat-debts { --c: light-dark(#8e65ec, #998af7); }
 .cat-saving { --c: light-dark(#067150, #1f855f); }
+.cat-red { --c: light-dark(#b3122f, #e0526a); }
+.cat-gold { --c: light-dark(#9a6b00, #d9a520); }
+.cat-lime { --c: light-dark(#3c8a1e, #5fb83a); }
+.cat-slate { --c: light-dark(#5b6478, #8d98b5); }
 .cat-income, .cat-other { --c: var(--soft); }
 .c-day { --c: var(--day); }
 .c-in, .c-committed { --c: color-mix(in oklab, var(--ink) 38%, var(--bg)); }

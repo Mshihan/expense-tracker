@@ -1,4 +1,6 @@
 // Small DOM helpers. Strings only ever become text nodes, so nothing from the sheet can turn into markup.
+import { PATHS } from './icons.js';
+
 const SVG = new Set(['svg', 'path', 'circle', 'g']);
 
 export function h(tag, props, ...children) {
@@ -27,23 +29,10 @@ const ICONS = {
   close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
   check: 'M5.5 12.5l4.3 4.3L18.5 8',
   erase: 'M9 6h11v12H9l-5.5-6zM12 9.8l4.5 4.5M16.5 9.8 12 14.3',
-  income: 'M12 4.5v11M7 11l5 5 5-5M5 20h14',
-  expenses: 'M6 8.5h12l1 11.5H5zM9 8.5V7a3 3 0 0 1 6 0v1.5',
-  debts: 'M7 4h10v16l-2.5-1.7L12 20l-2.5-1.7L7 20zM10 9h4M10 13h4',
-  saving: 'M12 20v-8M12 12c0-4 2.5-6.5 7-6.5 0 4.5-2.5 6.5-7 6.5M12 14.5c0-3-2-5-6-5 0 3.5 2 5 6 5',
-  needs: 'M12 19.5C6 15.5 4 12.5 4 9.5a4 4 0 0 1 8-1.2 4 4 0 0 1 8 1.2c0 3-2 6-8 10z',
-  leisure: 'M4 7.5h16v3a1.7 1.7 0 0 0 0 3.3v3H4v-3a1.7 1.7 0 0 0 0-3.3zM14 8v8',
-  vehicle: 'M4 16.5v-4l2-5.5h12l2 5.5v4zM4 12.5h16M7 16.5V19M17 16.5V19',
-  sport: 'M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16M12 8.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 4v4.5M19.6 10.2l-4.3.7M8.7 10.9l-4.3-.7M10 14.8 7.5 18.5M14 14.8l2.5 3.7',
-  petrol: 'M12 4c3.5 4.2 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2-5.8 5.5-10z',
+  trash: 'M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 10.5V16M13.5 10.5V16',
   other: 'M12 5a7 7 0 1 1 0 14 7 7 0 0 1 0-14M12 9.5v5M9.5 12h5',
 };
-export const icon = (name) => h('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, h('path', { d: ICONS[name] || ICONS.other }));
-
-const KNOWN = ['income', 'expenses', 'debts', 'saving', 'needs', 'leisure', 'vehicle', 'sport', 'petrol'];
-/** CSS class that sets --c to the category's colour. */
-export const catClass = (key) => `cat-${KNOWN.includes(key) ? key : 'other'}`;
-export const catMark = (key) => h('span', { class: `mark ${catClass(key)}` }, icon(key));
+export const icon = (name) => h('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, h('path', { d: PATHS[name] || ICONS[name] || ICONS.other }));
 
 /* ---------- focus ---------- */
 const nameFor = (el) => el.getAttribute('aria-label') || el.textContent;
@@ -112,6 +101,80 @@ export function openSheet(title, build, { className = '', onClose } = {}) {
   document.body.append(dialog);
   dialog.showModal();
   return { dialog, close };
+}
+
+/**
+ * Asks before anything is deleted. `run` returns the reason when it failed (the popup stays open and shows it),
+ * else a function to call once the popup is gone, such as a toast.
+ */
+export function confirmDelete(title, text, run, verb = 'Delete') {
+  openSheet(title, (close) => {
+    const error = h('p', { class: 'hint', role: 'status' });
+    const no = h('button', { class: 'btn quiet', onclick: close }, 'Cancel');
+    const yes = h('button', { class: 'btn danger', onclick: async () => {
+      yes.disabled = no.disabled = true;
+      yes.textContent = 'One moment…';
+      const res = await run();
+      if (typeof res !== 'string') { close(); res?.(); return; }
+      error.textContent = res;
+      yes.disabled = no.disabled = false;
+      yes.textContent = verb;
+    } }, verb);
+    return h('div', { class: 'sheet-body' }, h('p', null, text), error, h('div', { class: 'pair' }, no, yes));
+  }, { className: 'ask' });
+}
+
+/* ---------- swipe a row left to delete it ---------- */
+const OPEN = 88; // width of the Delete button
+let shutOpen = null;
+document.addEventListener?.('pointerdown', (e) => { if (shutOpen && !e.target.closest('.swipe.open')) shutOpen(); }, true);
+
+/** A short swipe shows Delete, a long one asks at once. The same Delete is in the row's edit sheet, so VoiceOver skips this one. */
+export function swipeRow(row, onDelete) {
+  const button = h('button', { class: 'swipe-delete', tabindex: -1, 'aria-hidden': 'true', onclick: () => { shut(); onDelete(); } }, icon('trash'), 'Delete');
+  const wrap = h('div', { class: 'swipe' }, button, row);
+  let start = null, base = 0, dx = 0, moved = false;
+  const place = (x) => { dx = x; wrap.style.setProperty('--dx', `${x}px`); };
+  function shut() {
+    place(0);
+    wrap.classList.remove('open');
+    if (shutOpen === shut) shutOpen = null;
+    wrap.dispatchEvent(new Event('swipeshut', { bubbles: true }));
+  }
+  row.addEventListener('pointerdown', (e) => { if (e.isPrimary && e.button === 0) { start = [e.clientX, e.clientY]; base = dx; moved = false; } });
+  row.addEventListener('pointermove', (e) => {
+    if (!start) return;
+    const x = e.clientX - start[0], y = e.clientY - start[1];
+    if (!moved) {
+      if (Math.abs(x) < 8 || Math.abs(x) < Math.abs(y)) return;
+      moved = true;
+      row.setPointerCapture(e.pointerId);
+      wrap.classList.add('dragging');
+    }
+    place(Math.min(0, base + x));
+  });
+  const end = (e) => {
+    if (!start) return;
+    start = null;
+    wrap.classList.remove('dragging');
+    if (!moved) return;
+    if (e.type === 'pointerup' && -dx > wrap.clientWidth * 0.55) { shut(); onDelete(); return; }
+    if (-dx < OPEN / 2) { shut(); return; }
+    place(-OPEN);
+    wrap.classList.add('open');
+    shutOpen = shut;
+  };
+  row.addEventListener('pointerup', end);
+  row.addEventListener('pointercancel', end);
+  // The tap that ends a swipe, or closes an open row, must not open the row.
+  row.addEventListener('click', (e) => {
+    if (!moved && !dx) return;
+    if (!moved) shut();
+    moved = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+  return wrap;
 }
 
 /* ---------- toast ---------- */

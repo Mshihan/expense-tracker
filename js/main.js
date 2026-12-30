@@ -14,6 +14,8 @@ nav.append(...TABS.map(([id, label]) => (id === 'add'
 function draw() {
   // A sync must not wipe text being typed; the blur handler below catches up.
   if (main.contains(document.activeElement) && document.activeElement.matches('input[type=search], textarea')) { stale = true; return; }
+  // Nor may it pull a swiped row from under the finger that is about to tap Delete.
+  if (main.querySelector('.swipe.open, .swipe.dragging')) { stale = true; return; }
   stale = false;
   const refocus = markFocus(main);
   const top = main.scrollTop;
@@ -25,7 +27,9 @@ function draw() {
   for (const b of nav.querySelectorAll('[data-tab]')) { if (b.dataset.tab === screen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
 }
 let stale = false;
-main.addEventListener('focusout', () => setTimeout(() => { if (stale) draw(); }));
+const catchUp = () => setTimeout(() => { if (stale) draw(); });
+main.addEventListener('focusout', catchUp);
+main.addEventListener('swipeshut', catchUp);
 
 function go(name) {
   document.activeElement?.blur?.();

@@ -1,10 +1,11 @@
 // Each screen is a function that returns fresh nodes from the current state.
-import { h, icon, catClass, catMark, openSheet, toast } from './dom.js';
+import { h, icon, openSheet, confirmDelete, swipeRow, toast } from './dom.js';
+import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, pickIcon } from './look.js';
 import * as C from './calc.js';
 import * as S from './store.js';
 import { liveTarget, REJECTED } from './queue.js';
 import { cycleStrip, ring, heatmap, splitBar, meter, monthColumns } from './charts.js';
-import { openEntry, saved } from './entry.js';
+import { openEntry, deleteEntry, saved } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
 
@@ -22,11 +23,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /* ---------- shared pieces ---------- */
 function monthNav(all, m) {
-  const i = all.indexOf(m);
-  const step = (d, name, label) => h('button', { class: 'icon-btn', 'aria-label': label, disabled: !all[i + d], onclick: () => setMonth(all[i + d].id) }, icon(name));
-  return h('div', { class: 'month-nav' }, step(-1, 'back', 'Previous month'),
-    h('button', { class: 'month-name', 'aria-label': `${C.monthLabel(m)}. Choose a month`, onclick: () => pickMonth(all, m) }, C.monthLabel(m), icon('down')),
-    step(1, 'next', 'Next month'));
+  return h('button', { class: 'month-name', 'aria-label': `${C.monthLabel(m)}. Choose a month`, onclick: () => pickMonth(all, m) }, C.monthLabel(m), icon('down'));
 }
 
 function pickMonth(all, m) {
@@ -68,10 +65,10 @@ const head = (title, ...rest) => h('header', { class: 'slab' }, h('div', { class
 
 function entryRow(e, m, showDate) {
   const cat = m.categories.find((c) => c.key === e.key);
-  return h('button', { class: 'row', onclick: () => openEntry(e, m.id) }, catMark(e.key),
+  return swipeRow(h('button', { class: 'row', onclick: () => openEntry(e, m.id) }, activityMark(e.activity, e.key),
     h('span', { class: 'grow' }, h('span', { class: 'clip' }, C.nameOf(e)),
       h('small', null, showDate ? `${cat?.label || e.key}, ${C.dayTitle(e.date, C.todayStr()).replace(/^(To|Yes)/, (w) => w.toLowerCase())}` : cat?.label || e.key, e.pending && h('em', null, ' Waiting to sync'))),
-    h('span', { class: `num ${e.key === 'income' ? 'in' : ''}` }, `${e.key === 'income' && e.amount > 0 ? '+' : ''}${C.fmtRs(e.amount)}`));
+    h('span', { class: `num ${e.key === 'income' ? 'in' : ''}` }, `${e.key === 'income' && e.amount > 0 ? '+' : ''}${C.fmtRs(e.amount)}`)), () => deleteEntry(e, m.id));
 }
 
 const seg = (label, options, value, onPick) => h('div', { class: 'seg', role: 'group', 'aria-label': label },
@@ -237,7 +234,7 @@ export function activity() {
   if (ui.filter && !cats.some((c) => c.key === ui.filter)) ui.filter = null;
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter by category' }, [{ key: null, label: 'All' }, ...cats].map((c) => h('button', {
     class: `chip ${c.key ? catClass(c.key) : ''}`, 'aria-pressed': String(ui.filter === c.key), onclick: () => { ui.filter = c.key; redraw(); },
-  }, c.key && icon(c.key), c.label)));
+  }, c.key && icon(catIcon(c.key)), c.label)));
   draw();
   return [head('Activity', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'field' }, h('input', { type: 'search', placeholder: 'Search all months', 'aria-label': 'Search entries', value: ui.query, enterkeyhint: 'search', oninput: (e) => { ui.query = e.target.value; draw(); }, onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); } })),
@@ -276,11 +273,33 @@ export function insights() {
       day.length ? day.map((r) => compareRow(r, scale)) : h('p', { class: 'empty' }, 'No day-to-day spending yet.'),
       fixed.length > 0 && h('div', { class: 'cmp-fixed' }, fixed.map((r) => compareRow(r)))),
     section('Biggest day-to-day activities', biggest.length ? h('ol', { class: 'big' }, biggest.map((a) => h('li', { class: catClass(a.key) },
-      h('span', { class: 'clip grow' }, a.label), h('small', null, a.count > 1 ? `${a.count} times` : 'once'), h('span', { class: 'num' }, C.fmtRs(a.amount)), meter(catClass(a.key), a.amount, biggest[0].amount))))
+      h('span', { class: 'clip named-icon' }, icon(activityIcon(a.label, a.key)), h('span', { class: 'clip' }, a.label)), h('small', null, a.count > 1 ? `${a.count} times` : 'once'), h('span', { class: 'num' }, C.fmtRs(a.amount)), meter(catClass(a.key), a.amount, biggest[0].amount))))
       : h('p', { class: 'empty' }, 'Nothing logged yet.')))];
 }
 
 /* ---------- plan ---------- */
+/** The category whose colour a bill has. */
+const billKey = (m) => (m.categories.some((c) => c.key === 'debts') ? 'debts' : 'other');
+
+/** Asks, then deletes a bill or budget. `after` runs once it is gone. */
+function deletePlan(m, item, after) {
+  const text = item.tracks ? `The limit of ${C.fmtRs(item.amount)} is removed from your sheet. The entries stay.` : `${C.fmtRs(item.amount)}. It is also removed from your sheet.`;
+  confirmDelete(`Delete ${item.label}?`, text, async () => {
+    if (S.isDemo()) return 'This is the demo. Connect your sheet to change the plan.';
+    const res = await S.planWrite('planRemove', m.id, item, {});
+    if (res.code === 'CONFLICT') S.sync();
+    if (!res.ok) return res.code === 'CONFLICT' ? 'The plan changed in the sheet. Close this and try again.' : res.message;
+    const back = { label: item.label, amount: item.amount, ...(item.tracks ? { tracks: item.tracks } : { remaining: Math.min(item.amount, Math.max(0, item.remaining)) }) };
+    return () => {
+      after?.();
+      toast(`Deleted ${item.label}`, item.amount > 0 && { label: 'Undo', run: async () => {
+        const again = await S.planWrite('planAdd', m.id, null, back);
+        toast(again.ok ? `${item.label} is back` : again.message);
+      } });
+    };
+  });
+}
+
 /** Adds or changes one bill or budget. `kind` is 'bill' or 'budget'; without an `item` it adds. */
 function planSheet(m, kind, item) {
   const budget = kind === 'budget';
@@ -301,9 +320,27 @@ function planSheet(m, kind, item) {
     const drawChips = () => chips.replaceChildren(...free.map((c) => h('button', { class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === key), onclick: () => {
       if (name.input.value === labelOf(key)) name.input.value = c.label;
       key = c.key;
-      drawChips();
-    } }, icon(c.key), c.label)));
+      drawChips(); drawLook();
+    } }, icon(catIcon(c.key)), c.label)));
     if (budget && !item) drawChips();
+
+    // A budget's look is its category's, so it shows wherever that category does. A bill has an icon only.
+    const chosen = {}, target = () => (budget ? item?.tracks || key : billKey(m));
+    const now = () => ({ icon: chosen.icon || (budget ? catIcon(target()) : activityIcon(name.input.value, target())), color: chosen.color || colorOf(target()) });
+    const face = h('button', { 'aria-label': 'Choose an icon', onclick: () => pickIcon(now().icon, now().color, (x) => { chosen.icon = x; drawLook(); }) });
+    const swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Colour' }), shared = h('p', { class: 'soft' });
+    const drawLook = () => {
+      const { icon: pic, color } = now();
+      face.className = `mark face cat-${color}`;
+      face.replaceChildren(icon(pic));
+      if (!budget) return;
+      swatches.replaceChildren(...Object.entries(COLORS).map(([id, label]) => h('button', { class: `cat-${id}`, 'aria-label': label, 'aria-pressed': String(id === color), onclick: () => { chosen.color = id; drawLook(); } }, id === color && icon('check'))));
+      const twin = m.categories.find((c) => c.key !== target() && c.key !== 'income' && colorOf(c.key) === color);
+      shared.textContent = twin ? `${twin.label} has this colour too.` : 'Everything in this category uses this colour.';
+    };
+    name.input.addEventListener('input', drawLook);
+    drawLook();
+    const keepLook = (label) => { if (chosen.icon || chosen.color) S.setLook(budget ? `c:${target()}` : activityId(label), chosen); };
 
     const send = async (button, busy, action, payload, done) => {
       if (S.isDemo()) { error.textContent = 'This is the demo. Connect your sheet to change the plan.'; return; }
@@ -331,18 +368,12 @@ function planSheet(m, kind, item) {
           payload.remaining = rest;
         }
       }
-      if (item && label === item.label && total === item.amount && payload.remaining == null) { close(); return; }
-      send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => toast(item ? `Saved ${label}` : `Added ${label}`));
+      if (item && label === item.label && total === item.amount && payload.remaining == null) { close(); keepLook(label); return; }
+      send(save, 'Saving…', item ? 'planUpdate' : 'planAdd', payload, () => { keepLook(label); toast(item ? `Saved ${label}` : `Added ${label}`); });
     } }, item ? 'Save' : 'Add');
-    const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => send(remove, 'Deleting…', 'planRemove', {}, () => {
-      const back = { label: item.label, amount: item.amount, ...(item.tracks ? { tracks: item.tracks } : { remaining: Math.min(item.amount, Math.max(0, item.remaining)) }) };
-      toast(`Deleted ${item.label}`, item.amount > 0 && { label: 'Undo', run: async () => {
-        const res = await S.planWrite('planAdd', m.id, null, back);
-        toast(res.ok ? `${item.label} is back` : res.message);
-      } });
-    }) }, budget ? 'Delete budget' : 'Delete bill');
+    const remove = item && h('button', { class: 'text-btn danger wide', onclick: () => deletePlan(m, item, close) }, budget ? 'Delete budget' : 'Delete bill');
     const buttons = [save, remove].filter(Boolean);
-    return h('div', { class: 'sheet-body' }, budget && !item && chips, name.field, amount.field, left && left.field, error, save, remove);
+    return h('div', { class: 'sheet-body' }, budget && !item && chips, h('div', { class: 'with-face' }, face, name.field), budget && h('div', { class: 'field named' }, h('span', null, 'Colour'), swatches, shared), amount.field, left && left.field, error, save, remove);
   });
 }
 
@@ -365,15 +396,15 @@ export function plan() {
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
     section('To pay',
       h('p', { class: 'soft' }, s.toPay ? `${C.fmtRs(s.toPay)} still to pay, ${plural(s.unpaid.length, 'item')}` : fixed.length ? 'Everything is paid.' : 'No bills planned for this month.'),
-      h('div', { class: 'list' }, fixed.map((p) => h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
+      h('div', { class: 'list' }, fixed.map((p) => swipeRow(h('div', { class: `row pay ${p.paid ? 'paid' : ''}` },
         h('button', { class: 'tick-btn', role: 'checkbox', 'aria-checked': String(p.paid), 'aria-label': `${p.label} paid`, onclick: () => toggle(p) }, h('span', { class: 'tick' }, p.paid && icon('check'))),
-        h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}`, onclick: () => planSheet(m, 'bill', p) },
-          h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), !p.paid && p.remaining !== p.amount && h('small', null, `${C.fmtRs(p.remaining)} left of it`)), h('span', { class: 'num' }, C.fmtRs(p.amount)), icon('next')))),
+        h('button', { class: 'pay-open', 'aria-label': `Change ${p.label}, ${C.fmtRs(p.amount)}`, onclick: () => planSheet(m, 'bill', p) }, activityMark(p.label, billKey(m)),
+          h('span', { class: 'grow' }, h('span', { class: 'label' }, p.label), !p.paid && p.remaining !== p.amount && h('small', null, `${C.fmtRs(p.remaining)} left of it`)), h('span', { class: 'num' }, C.fmtRs(p.amount)), icon('next'))), () => deletePlan(m, p))),
         add('Add a bill', 'bill'))),
     section('Budgets',
       !tracked.length && h('p', { class: 'soft' }, 'No limits set for this month.'),
-      tracked.map((p) => h('button', { class: 'cmp budget', 'aria-label': `Change the ${p.label} budget`, onclick: () => planSheet(m, 'budget', p) }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
-        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`))),
+      tracked.map((p) => swipeRow(h('button', { class: 'budget', 'aria-label': `Change the ${p.label} budget`, onclick: () => planSheet(m, 'budget', p) }, mark(catIcon(p.tracks), colorOf(p.tracks)), h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, p.remaining < 0 ? `${C.fmtRs(-p.remaining)} over` : `${C.fmtRs(p.remaining)} left`), icon('next')),
+        meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', { class: 'soft' }, `${C.fmtRs(p.amount - p.remaining)} of ${C.fmtRs(p.amount)} spent`))), () => deletePlan(m, p))),
       canBudget && add('Add a budget', 'budget')))];
 }
 
@@ -396,7 +427,7 @@ function failedRow(op) {
   const editable = op.action === 'add' && REJECTED.includes(op.failed.code);
   return h('div', { class: 'failed' }, h('p', null, describe(op)), h('small', null, reason),
     h('div', { class: 'pair' },
-      h('button', { class: 'btn small quiet', onclick: () => { S.discardOp(op); toast('Discarded'); } }, 'Discard'),
+      h('button', { class: 'btn small quiet', onclick: () => confirmDelete('Discard this change?', `${describe(op)}. It never reached your sheet.`, () => { S.discardOp(op); return () => toast('Discarded'); }, 'Discard') }, 'Discard'),
       editable && h('button', { class: 'btn small quiet', onclick: () => openEntry({ id: op.tmp, date: op.date, activity: op.activity, key: op.key, amount: op.amount, rejected: true }, op.monthId) }, 'Edit'),
       gone && op.action === 'update' ? h('button', { class: 'btn small', onclick: () => { const { date, activity: a, key, amount } = op; S.discardOp(op); S.write({ action: 'add', monthId: op.monthId, date, activity: a, key, amount }); } }, 'Add as new')
         : !(gone && op.action === 'remove') && h('button', { class: 'btn small', onclick: () => S.retryOp(op) }, op.failed.code === 'CONFLICT' ? 'Apply anyway' : 'Retry')));

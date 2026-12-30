@@ -1,8 +1,9 @@
 // The add / edit sheet: own keypad, learned suggestions, category, date.
-import { h, icon, catClass, openSheet, toast } from './dom.js';
+import { h, icon, openSheet, confirmDelete, toast } from './dom.js';
+import { catClass, catIcon, colorOf, activityIcon, activityId, pickIcon } from './look.js';
 import { todayStr, nameOf, addDays, fmtRs, fmtDate, sumExpr, pressKey, monthLabel, monthName, dateFit } from './calc.js';
 import { learn, suggest, keyFor } from './suggest.js';
-import { months, write, isDemo } from './store.js';
+import { months, write, setLook, isDemo } from './store.js';
 
 const KEYS = ['1', '2', '3', 'back', '4', '5', '6', '+', '7', '8', '9', 'save', '.', '0', '000'];
 let open = false;
@@ -17,6 +18,20 @@ function attempt(op) {
 export function saved(text, ...actions) {
   if (isDemo()) toast('Demo only, not saved', { label: 'Connect', run: () => { location.hash = 'settings'; } });
   else toast(text, ...actions);
+}
+
+/** Asks, then deletes the entry. `after` runs once it is gone. */
+export function deleteEntry(entry, monthId, after) {
+  const snap = snapOf(entry);
+  confirmDelete('Delete this entry?', `${nameOf(snap)}, ${fmtRs(snap.amount)}, ${fmtDate(snap.date)}. It is also removed from your sheet.`, () => {
+    if (!attempt({ action: 'remove', monthId, id: entry.id, snap })) return 'Not deleted: this phone has no storage left for the app.';
+    return () => {
+      after?.();
+      // The sheet takes only named, positive amounts, so an odd entry cannot be put back.
+      const valid = snap.activity.trim() && snap.amount > 0;
+      saved(`Deleted ${nameOf(snap)}`, valid && { label: 'Undo', run: () => attempt({ action: 'add', monthId, ...snap, activity: snap.activity.trim() }) });
+    };
+  });
 }
 
 /** With an `entry` it edits; without one it adds to that month, `preset` = { amount, activity, key, date } already filled in. `onLogged(true | false)`: saved | undone. */
@@ -63,6 +78,12 @@ export function openEntry(entry, monthId, preset, onLogged) {
     onblur: () => { sheet.dialog.classList.remove('typing'); window.scrollTo(0, 0); },
     onkeydown: (e) => { if (e.key === 'Enter') input.blur(); },
   });
+  // The icon belongs to the activity's name; its colour is always the category's.
+  const face = h('button', { 'aria-label': 'Choose an icon', onclick: () => pickIcon(s.icon || activityIcon(s.activity, s.key), colorOf(s.key), (name) => { s.icon = name; drawFace(); }) });
+  function drawFace() {
+    face.className = `mark face ${catClass(s.key)}`;
+    face.replaceChildren(icon(s.icon || activityIcon(s.activity, s.key)));
+  }
   const pad = h('div', { class: 'keypad' }, KEYS.map((k) => h('button', {
     class: `key key-${k === '+' ? 'plus' : k === '.' ? 'dot' : k}`,
     'aria-label': { back: 'Delete last digit', '+': 'Plus, add another amount', '.': 'Decimal point' }[k],
@@ -95,10 +116,11 @@ export function openEntry(entry, monthId, preset, onLogged) {
       h('div', { class: 'picks-row' }, found.map((p) => h('button', {
         class: `pick ${catClass(p.key)}`, 'aria-label': instant ? `Save ${fmtRs(total)} as ${p.label}` : p.label,
         onclick: () => choose(p, instant),
-      }, h('i'), h('span', null, p.label)))));
+      }, icon(activityIcon(p.label, p.key)), h('span', null, p.label)))));
   }
   function choose(p, instant) {
     s.activity = input.value = p.label.slice(0, 80);
+    s.icon = null;
     if (!s.chosen) s.key = allowed(p.key) ? p.key : usual();
     if (instant) { save(); return; }
     input.blur();
@@ -116,7 +138,8 @@ export function openEntry(entry, monthId, preset, onLogged) {
       class: `chip ${catClass(c.key)}`, 'aria-pressed': String(c.key === s.key),
       // A second tap on the same one brings all suggestions back.
       onclick: () => { s.only = s.only === c.key ? null : c.key; s.key = c.key; s.chosen = true; drawChips(); drawPicks(); },
-    }, icon(c.key), c.label)));
+    }, icon(catIcon(c.key)), c.label)));
+    drawFace();
     showChip();
   }
   function pickTab(m) {
@@ -151,9 +174,11 @@ export function openEntry(entry, monthId, preset, onLogged) {
     if (total > 1e9) { hint.textContent = 'That amount is too large for the sheet.'; return; }
     if (!activity) { hint.textContent = 'Pick an activity or type a new one.'; return; }
     const next = { date: s.date, activity, key: s.key, amount: total };
+    const keepIcon = () => { if (s.icon) setLook(activityId(activity), { icon: s.icon }); };
     if (!entry) {
       const id = attempt({ action: 'add', monthId: s.month.id, ...next });
       if (!id) return;
+      keepIcon();
       sheet.close();
       onLogged?.(true);
       saved(`Saved to ${where()}: ${activity}, ${fmtRs(total)}`, { label: 'Undo', run: () => { if (attempt({ action: 'remove', monthId: s.month.id, id, snap: next })) onLogged?.(false); } });
@@ -164,19 +189,12 @@ export function openEntry(entry, monthId, preset, onLogged) {
       if (!attempt({ action: 'update', monthId: s.month.id, id: entry.id, snap: before, ...next })) return;
       saved(`Saved to ${where()}: ${activity}, ${fmtRs(total)}`);
     }
+    keepIcon();
     sheet.close();
-  }
-  function remove() {
-    const snap = snapOf(entry);
-    if (!attempt({ action: 'remove', monthId: s.month.id, id: entry.id, snap })) return;
-    sheet.close();
-    // The sheet takes only named, positive amounts, so an odd entry cannot be put back.
-    const valid = snap.activity.trim() && snap.amount > 0;
-    saved(`Deleted ${nameOf(snap)}`, valid && { label: 'Undo', run: () => attempt({ action: 'add', monthId: s.month.id, ...snap, activity: snap.activity.trim() }) });
   }
 
   const sheet = openSheet(entry ? 'Edit entry' : `Add to ${where()}`, () => [
-    h('div', { class: 'entry-body' }, amount, hint, h('div', { class: 'field' }, input), picks, chips, dates, far), saveBar, pad,
+    h('div', { class: 'entry-body' }, amount, hint, h('div', { class: 'field with-face' }, face, input), picks, chips, dates, far), saveBar, pad,
   ], { className: 'entry', onClose: () => { open = false; } });
   const title = sheet.dialog.querySelector('h2');
   drawAmount(); drawPicks(); drawChips(); drawDates();
@@ -188,6 +206,6 @@ export function openEntry(entry, monthId, preset, onLogged) {
     e.preventDefault();
     button.click();
   });
-  if (entry) sheet.dialog.querySelector('.sheet-head').append(h('button', { class: 'text-btn danger', onclick: remove }, 'Delete'));
+  if (entry) sheet.dialog.querySelector('.sheet-head').append(h('button', { class: 'text-btn danger', onclick: () => deleteEntry(entry, s.month.id, () => sheet.close()) }, 'Delete'));
   showChip();
 }

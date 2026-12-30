@@ -1,0 +1,27 @@
+// Which icon and colour things have: what the user chose, else what the name suggests, else the category's own.
+import { h, icon, openSheet } from './dom.js';
+import { PICKS, PATHS, guessIcon } from './icons.js';
+import { norm } from './calc.js';
+import * as S from './store.js';
+
+/** Each is a .cat- class in theme.css. The first eight are the categories' own colours. */
+export const COLORS = {
+  expenses: 'Blue', needs: 'Pink', leisure: 'Purple', petrol: 'Orange', vehicle: 'Teal', sport: 'Olive',
+  debts: 'Violet', saving: 'Green', red: 'Red', gold: 'Gold', lime: 'Lime', slate: 'Slate',
+};
+const known = (table, name) => (Object.hasOwn(table, name ?? '') ? name : undefined);
+
+export const activityId = (activity) => `a:${norm(activity).slice(0, 80)}`;
+export const colorOf = (key) => known(COLORS, S.looks()[`c:${key}`]?.color) || known(COLORS, key) || 'other';
+/** CSS class that sets --c to the category's colour. */
+export const catClass = (key) => `cat-${colorOf(key)}`;
+export const catIcon = (key) => known(PATHS, S.looks()[`c:${key}`]?.icon) || known(PATHS, key) || 'other';
+export const activityIcon = (activity, key) => known(PATHS, S.looks()[activityId(activity)]?.icon) || guessIcon(activity) || catIcon(key);
+export const mark = (name, color) => h('span', { class: `mark cat-${color}` }, icon(name));
+export const activityMark = (activity, key) => mark(activityIcon(activity, key), colorOf(key));
+
+export function pickIcon(current, color, onPick) {
+  openSheet('Choose an icon', (close) => h('div', { class: `sheet-body icon-grid cat-${color}` }, PICKS.map(([name, label]) => h('button', {
+    'aria-label': label, 'aria-pressed': String(name === current), onclick: () => { close(); onPick(name); },
+  }, icon(name)))));
+}
