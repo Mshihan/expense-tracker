@@ -1,4 +1,4 @@
-import { h, icon, markFocus, pullToRefresh, toast } from './dom.js';
+import { h, icon, keepTurning, markFocus, pullToRefresh, toast } from './dom.js';
 import * as screens from './screens.js';
 import * as store from './store.js';
 import { openEntry } from './entry.js';
@@ -26,6 +26,7 @@ function draw(forced) {
   main.scrollTop = top;
   main.querySelectorAll('.chips').forEach((c, i) => { c.scrollLeft = strips[i] || 0; });
   refocus();
+  keepTurning(main);
   for (const b of nav.querySelectorAll('[data-tab]')) { if (b.dataset.tab === screen) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); };
 }
 let stale = false;
@@ -51,7 +52,9 @@ function route() {
 
 // Buttons take no focus on an iPhone, so the search field would keep it, and its keyboard, after a tap on a filter.
 screens.setup({ go, redraw: () => { if (document.activeElement?.matches('input[type=search]')) document.activeElement.blur(); draw(true); } });
-store.subscribe(draw);
+// Several changes at once, like the answer to a sync, are one redraw: more would make the page stutter.
+let queued = false;
+store.subscribe(() => { if (queued) return; queued = true; queueMicrotask(() => { queued = false; draw(); }); });
 store.subscribe(noteBills);
 noteBills();
 addEventListener('hashchange', route);

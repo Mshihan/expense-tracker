@@ -155,14 +155,21 @@ export function openBubble(anchor, title, build) {
   el.showPopover();
 }
 
+/* ---------- waiting ---------- */
+/** A small turning ring and what it is waiting for, for a button or a line of text. */
+export const turning = (text) => [h('span', { class: 'spin', 'aria-hidden': 'true' }), text];
+/** Every ring turns by the same clock, so one that is drawn again goes on where it was. */
+export const keepTurning = (root) => root.getAnimations?.({ subtree: true }).forEach((a) => { if (a.animationName === 'turn') a.startTime = 0; });
+
 /* ---------- pull down to refresh ---------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PULL = 64; // how far the circle must come down
 /** Pulling `scroller` down from its very top runs `run`; the circle turns until it is done. */
 export function pullToRefresh(scroller, run) {
-  const mark = h('div', { class: 'pull', 'aria-hidden': 'true' }, icon('sync'));
+  const mark = h('div', { class: 'pull', 'aria-hidden': 'true' }, h('span', { class: 'turner' }, icon('sync')));
   scroller.after(mark);
   let start = null, active = false, y = 0, busy = false;
-  const place = (to) => { y = to; mark.style.setProperty('--y', `${to}px`); mark.style.setProperty('--turn', `${to * 4}deg`); mark.classList.toggle('ready', to >= PULL); };
+  const place = (to) => { y = to; mark.style.setProperty('--y', `${to}px`); mark.classList.toggle('ready', to >= PULL); };
   scroller.addEventListener('touchstart', (e) => { start = !busy && e.touches.length === 1 && scroller.scrollTop <= 0 ? [e.touches[0].clientX, e.touches[0].clientY] : null; active = false; }, { passive: true });
   scroller.addEventListener('touchmove', (e) => {
     if (!start) return;
@@ -174,7 +181,8 @@ export function pullToRefresh(scroller, run) {
       mark.classList.add('dragging');
     }
     if (e.cancelable) e.preventDefault();
-    place(Math.max(0, Math.min(90, dy * 0.5)));
+    place(100 * (1 - Math.exp(-Math.max(0, dy) / 130))); // gives way less and less, without a hard stop
+    mark.style.setProperty('--turn', `${y * 4}deg`);
   }, { passive: false });
   const end = async (e) => {
     if (!active) return;
@@ -185,7 +193,8 @@ export function pullToRefresh(scroller, run) {
     busy = true;
     place(PULL);
     mark.classList.add('busy');
-    try { await run(); } finally { busy = false; mark.classList.remove('busy'); place(0); }
+    // A quick answer still gets one full turn, and it goes on turning while it slides away.
+    try { await Promise.all([run(), sleep(800)]); } finally { place(0); await sleep(300); mark.classList.remove('busy'); busy = false; }
   };
   scroller.addEventListener('touchend', end);
   scroller.addEventListener('touchcancel', end);

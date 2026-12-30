@@ -1,5 +1,5 @@
 // Each screen is a function that returns fresh nodes from the current state.
-import { h, icon, openBubble, openSheet, confirmDelete, swipeRow, toast } from './dom.js';
+import { h, icon, openBubble, openSheet, confirmDelete, swipeRow, toast, turning } from './dom.js';
 import { COLORS, catClass, catIcon, colorOf, mark, activityMark, activityIcon, activityId, lookOf, pickIcon } from './look.js';
 import * as C from './calc.js';
 import * as S from './store.js';
@@ -57,7 +57,7 @@ function startMonth({ year, month }) {
     const button = h('button', { class: 'btn', onclick: async () => {
       if (S.isDemo()) { error.textContent = 'This is the demo. Connect your sheet to start a real month.'; return; }
       button.disabled = true;
-      button.textContent = 'Starting…';
+      button.replaceChildren(...turning('Starting…'));
       const res = await S.direct('createMonth', { year, month, carryForward: carry.checked });
       if (res.ok) { close(); setMonth(res.month.id); toast(`${name} is ready`); return; }
       if (res.code === 'CONFLICT') { close(); ui.monthId = null; toast(`${name} is already in the sheet`); S.sync(); return; }
@@ -167,11 +167,11 @@ function syncBadge() {
   if (S.isDemo()) return demoTag();
   const { net } = S.state;
   const text = net === 'busy' ? 'Syncing' : S.state.needsAuth ? 'Not connected' : waiting ? `${waiting} waiting` : net === 'offline' ? 'Offline' : net === 'error' ? 'Sync problem' : 'Synced';
-  return h('button', { class: `sync ${net === 'idle' && !waiting ? '' : 'attention'}`, 'aria-label': `${text}. Sync now`, onclick: () => S.sync() }, text);
+  return h('button', { class: `sync ${net === 'busy' ? 'busy' : net === 'idle' && !waiting ? '' : 'attention'}`, 'aria-label': `${text}. Sync now`, onclick: () => S.sync() }, net === 'busy' ? turning(text) : text);
 }
 
 const emptyState = () => [h('header', { class: 'slab plain' }, h('div', { class: 'slab-top' }, h('div', { class: 'title' }, h('h1', null, 'Home'), demoTag()), settingsButton())), h('div', { class: 'body' }, notices([]),
-  h('p', { class: 'empty' }, S.state.net === 'busy' ? 'Reading your sheet…' : S.state.netMessage || 'No month tabs were found in the sheet. A month tab starts with the month name, like “March 2026 Expense”.'),
+  h('p', { class: 'empty' }, S.state.net === 'busy' ? turning('Reading your sheet…') : S.state.netMessage || 'No month tabs were found in the sheet. A month tab starts with the month name, like “March 2026 Expense”.'),
   h('button', { class: 'btn', onclick: () => S.sync() }, 'Sync now'))];
 /** The bell with its count, and the bubble that lists what waits. */
 function bell() {
@@ -513,6 +513,14 @@ function budgetRow(p, label, onclick, held = 0) {
     h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, p.label), h('span', { class: `num ${p.remaining < 0 ? 'over' : ''}` }, left)),
       meter(catClass(p.tracks), p.amount - p.remaining, p.amount), h('small', null, `${p.bills || C.norm(p.label) === C.norm(catLabel(p.tracks)) ? '' : `${catLabel(p.tracks)}: `}${C.fmtRs(C.round2(p.amount - p.remaining))} of ${C.fmtRs(p.amount)}${p.bills ? ' is paid' : ''}${held ? `, ${C.fmtRs(held)} for bills` : ''}${!p.bills && planLook(p).once ? ', this month only' : ''}`)));
 }
+/** What came in, next to what is planned. The app adds it up from the entries; the sheet's plan has no such line. */
+function incomeRow(m, income, planned) {
+  const gap = C.round2(income - planned), next = income > 0 ? () => { ui.filter = 'income'; go('activity'); } : () => openEntry(null, m.id, { key: 'income' });
+  return h('button', { class: 'row budget income', onclick: next }, activityMark('Income', 'income'),
+    h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow' }, 'Income'), h('span', { class: `num ${income > 0 ? 'in' : ''}` }, `${income > 0 ? '+' : ''}${C.fmtRs(income)}`)),
+      planned > 0 && meter(catClass('income'), Math.max(0, income), planned),
+      h('small', null, !(income > 0) ? 'Nothing came in yet. Tap to add it' : !planned ? 'Nothing planned yet' : gap < 0 ? `${C.fmtRs(-gap)} less than you planned` : gap ? `${C.fmtRs(gap)} more than you planned` : 'Exactly what you planned')));
+}
 /** One line of the plan with its bills under it, as in the sheet. They can be folded away. */
 function planGroup(m, p, bills) {
   const folded = S.state.prefs.folded || [], open = !folded.includes(p.tracks), owed = bills.filter((b) => !b.paid && b.remaining > 0);
@@ -649,7 +657,7 @@ function planSheet(m, kind, item) {
       if (S.isDemo()) { error.textContent = 'This is the demo. Connect your sheet to change the plan.'; return; }
       const word = button.textContent;
       buttons.forEach((x) => { x.disabled = true; });
-      button.textContent = busy;
+      button.replaceChildren(...turning(busy));
       const res = await S.planWrite(action, m.id, item, payload);
       if (res.ok) { close(); done(); return; }
       if (res.code === 'CONFLICT') S.sync();
@@ -689,7 +697,7 @@ function planSheet(m, kind, item) {
 async function groupBills(e, m) {
   const b = e.currentTarget;
   b.disabled = true;
-  b.textContent = 'Fixing…';
+  b.replaceChildren(...turning('Fixing…'));
   const res = await S.direct('groupBills', { monthId: m.id });
   toast(res.ok ? 'Debts & bills in your sheet now adds up these bills' : res.message);
   b.disabled = false;
@@ -706,14 +714,14 @@ export function plan() {
   const billed = C.sum(fixed), inside = C.looseOf(m), key = billKey(m);
   // Added up here, so it is right for a sheet without that line too.
   const debts = inside.length > 0 && { label: key === 'debts' ? catLabel(key) : 'Bills', amount: C.sum(inside), remaining: C.sum(inside.map((p) => ({ amount: p.remaining }))), tracks: key, bills: true };
-  const lines = [...tracked, debts].filter(Boolean);
+  const lines = [...tracked, debts].filter(Boolean), planned = C.sum(lines);
   return [head('Plan', monthNav(all, m)), h('div', { class: 'body' },
     h('div', { class: 'card lift summary' }, h('p', { class: 'hero-line' }, h('strong', null, C.fmtRs(s.toPay)), s.toPay ? `${plural(s.unpaid.length, 'bill')} to pay` : fixed.length ? 'Everything is paid' : 'No bills planned'),
       billed > 0 && [meter('c-day', billed - s.toPay, billed), h('p', { class: 'soft' }, `${C.fmtRs(C.round2(billed - s.toPay))} of ${C.fmtRs(billed)} is paid`)]),
-    h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Budgets'), lines.length > 0 && h('span', { class: 'num soft' }, C.fmtRs(C.sum(lines)))),
+    h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'Budgets'), planned > 0 && h('span', { class: 'num soft' }, `${C.fmtRs(planned)} planned`)),
       C.billsApart(m) && h('div', { class: 'card notice' }, h('p', null, 'Your sheet counts these bills twice: one by one, and again in its own Debts & bills line.'), h('button', { class: 'btn small', onclick: (e) => groupBills(e, m) }, 'Fix it')),
       reminderTip(m),
-      lines.length > 0 ? list(lines.map((p) => planGroup(m, p, p.bills ? inside : fixed.filter((b) => C.homeOf(m, b) === p)))) : h('p', { class: 'soft' }, 'Nothing planned for this month.'),
+      list(incomeRow(m, s.income, planned), lines.map((p) => planGroup(m, p, p.bills ? inside : fixed.filter((b) => C.homeOf(m, b) === p)))),
       h('div', { class: 'pair' }, add('Add a bill', 'bill'), canBudget && add('Add a budget', 'budget'))))];
 }
 
@@ -768,7 +776,7 @@ function connectForm() {
   const code = h('textarea', { rows: 3, 'aria-label': 'Connection code', placeholder: 'Paste the connection code', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const button = h('button', { class: 'btn', onclick: async () => {
     button.disabled = true;
-    button.textContent = 'Connecting…';
+    button.replaceChildren(...turning('Connecting…'));
     error.textContent = '';
     try { await S.connect(code.value); ui.monthId = null; toast('Connected to your sheet'); go('home'); } catch (e) { error.textContent = e.message; }
     button.disabled = false;
@@ -787,7 +795,7 @@ function connectForm() {
 function settingsBody() {
   const { state } = S;
   const waiting = S.waitingOps(), failed = S.failedOps(), broken = S.months().filter((m) => !m.totalsOk);
-  const status = state.needsAuth ? 'The sheet no longer accepts this phone.' : state.net === 'busy' ? 'Syncing…' : state.netMessage || (state.lastSync ? `Last synced ${new Date(state.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not synced yet');
+  const status = state.needsAuth ? 'The sheet no longer accepts this phone.' : state.net === 'busy' ? turning('Syncing…') : state.netMessage || (state.lastSync ? `Last synced ${new Date(state.lastSync).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not synced yet');
   const fix = (m) => async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
