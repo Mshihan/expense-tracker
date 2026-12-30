@@ -1,6 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; }
-/* No double-tap zoom anywhere. Pinch zoom still works. Not inherited, so it goes on everything. */
-* { touch-action: manipulation; }
+/* Scrolling only: no pinch or double-tap zoom, as the user asked. Not inherited, so it goes on everything. */
+* { touch-action: pan-x pan-y; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); -webkit-text-size-adjust: 100%; }
 /* Installed on iOS, the page is otherwise shorter than the screen by the status bar's height. */
 @media (display-mode: standalone) { html { height: 100vh; } }
