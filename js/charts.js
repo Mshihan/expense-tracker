@@ -58,16 +58,16 @@ export function paceLines(f) {
       out && !near(out.i, f.past - 1, 19) && tick(fmtDate(f.runsOut), out.i, x(out.i) > 93 ? 'last over' : 'over'), !near(out ? out.i : f.past - 1, f.days.length - 1) && !near(f.past - 1, f.days.length - 1) && tick(day(end), f.days.length - 1, 'last')));
 }
 
-/** The whole month ahead: what is left of the money at the end of each day, as it was and as it will be at this pace. */
+/** Every day is one equal share of the money. Spending fills them from the first day on, so the last filled one says how far the money is used. */
 export function paceCalendar(f, today) {
-  const kind = (d) => (d.left === null ? 'blank' : d.left <= 0 ? 'out' : d.spent > d.plan + 0.005 ? 'fast' : 'fine');
-  const word = { blank: '', out: 'nothing', fast: 'behind the plan', fine: 'on plan' };
   const [, first] = f.days[0].date.split('-').map(Number);
   return h('div', { class: 'heat' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('b', { 'aria-hidden': 'true' }, d)), Array.from({ length: weekday(f.days[0].date) }, () => h('span')),
-    f.days.map((d) => {
-      const [, m, n] = d.date.split('-').map(Number), k = kind(d);
-      return h('div', { class: `cell left-${k} ${d.future ? 'ahead' : ''} ${d.date === today ? 'today' : ''}`, role: 'img', 'aria-label': `${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${d.left === null ? '' : `, ${d.left < 0 ? `${fmtRs(Math.round(-d.left))} short` : `${fmtRs(Math.round(d.left))} left`}${d.future ? ' at this pace' : ''}, ${word[k]}`}` },
-        h('span', null, n === 1 && m !== first ? `1 ${monthName(2024, m, 'short')}` : String(n)), d.left !== null && h('small', null, fmtShort(d.left)));
+    f.days.map((d, i) => {
+      const [, m, n] = d.date.split('-').map(Number), full = i < f.used ? Math.min(1, f.shares - i) : 0;
+      const kind = full ? (d.future ? 'early' : 'used') : d.future ? 'free' : 'saved';
+      const word = { early: 'used early', used: 'used', free: 'not used', saved: 'saved' }[kind];
+      return h('div', { class: `cell share-${kind} ${d.date === today ? 'today' : ''}`, vars: { v: full }, role: 'img', 'aria-label': `${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${full && full < 0.995 ? `${Math.round(full * 100)}% ` : ''}${word}` },
+        n === 1 && m !== first ? h('small', null, monthName(2024, m, 'short')) : null, h('span', null, String(n)));
     }));
 }
 

@@ -208,9 +208,11 @@ export function forecast(months, month, today, key) {
   const days = Array.from({ length: all }, (_, i) => {
     const date = addDays(start, i), future = i >= past;
     sofar += future ? rate || 0 : on[date] || 0;
-    return { date, future, spent: round2(sofar), plan: round2(aDay * (i + 1)), left: future && rate === null ? null : round2(total - sofar) };
+    return { date, future, spent: round2(sofar), plan: round2(aDay * (i + 1)) };
   });
 
+  // Every day has an equal share of the money, and spending fills them from the first day on: `used` is how many it has touched.
+  const shares = spent / aDay, used = Math.min(all, Math.max(0, Math.ceil(shares - 0.005)));
   const tips = [];
   if (!early && rest && (runsOut || gone)) {
     const habit = topActivities({ entries: mine }, Infinity, () => true).find((a) => a.count >= 3);
@@ -218,7 +220,7 @@ export function forecast(months, month, today, key) {
     const pause = Math.ceil(ahead / aDay);
     if (pause > 0 && pause <= rest) tips.push({ kind: 'pause', days: pause });
   }
-  return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, needs: ofPlan ? round2(Math.max(left, 0) + s.toPay - s.left) : 0, tips };
+  return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, shares, used, usedTo: used ? days[used - 1].date : null, todaySpent: round2(on[today] || 0), needs: ofPlan ? round2(Math.max(left, 0) + s.toPay - s.left) : 0, tips };
 }
 
 /** Every day-to-day budget with its own forecast: used up first, then those that run out soonest. `f` is null when scheduled records take all of it. */

@@ -205,18 +205,22 @@ function paceCard(f, today, one, budgets) {
   const [tone, title, text] = f.gone ? ['over', f.left < 0 ? `${whole(-f.left)} over the plan` : 'Used up', f.last === today ? 'Today is the last day of the month.' : `${plural(C.daysBetween(today, f.last), 'day')} still to go until ${end}.`]
     : f.runsOut ? ['over', f.early && !(off && over) ? 'Your usual pace is too fast' : `${whole(Math.max(f.ahead, 0))} over today's plan`, `At your ${f.early ? 'usual ' : ''}${rate} a day, ${money} runs out on ${C.fmtDate(f.runsOut).replace(' ', '\u00a0')}.`]
     : [off && over ? '' : 'in', off && !over ? `${whole(-f.ahead)} under today's plan` : off ? `${whole(f.ahead)} over today's plan` : 'On plan', f.rate === null ? 'The first 5 days show where the month is heading.' : f.last === today ? 'This is the last day of the month.' : f.short > 0 ? `At ${rate} a day, it lasts until about ${end}.` : `At ${f.early ? 'your usual ' : ''}${rate} a day, about ${whole(-f.short)} is left on ${end}.`];
+  const gap = f.used - f.past, upTo = f.usedTo && `Used up to ${C.fmtDate(f.usedTo).replace(' ', '\u00a0')}`;
+  const [mood, head, words] = f.left < 0 ? ['over', 'Every day is used', `And ${whole(-f.left)} more than that.`] : !f.used ? ['in', 'Nothing used yet', 'Every day still has its whole share.']
+    : gap > 0 ? ['over', upTo, `${plural(gap, 'coming day')} ${gap === 1 ? 'is' : 'are'} already used.`] : gap < 0 ? ['in', upTo, `You have saved ${plural(-gap, 'day')} so far.`] : ['in', 'Used up to today', 'Just as planned.'];
   const row = (pic, text, small) => h('div', { class: 'row' }, pic, h('span', { class: 'grow' }, h('span', { class: 'label' }, text), h('small', null, small)));
   const tips = f.tips.map((t) => t.kind === 'habit' ? row(activityMark(t.label, t.key), `${t.label}: half as often`, `${t.count} times so far. Saves about ${whole(t.saves)} by ${end}`)
     : row(mark('calendar', 'slate'), `${plural(t.days, 'day')} without spending`, `Puts ${one ? 'this budget' : 'you'} back on plan`));
   const key = (cls, text) => h('span', { class: cls }, h('i'), text);
+  const side = (label, value, small, cls) => h('div', { class: 'grow' }, h('small', null, label), h('strong', { class: cls }, value), small && h('small', null, small));
   return [h('div', { class: 'card stack lift pace-card' },
     seg('Show', [['graph', 'Graph'], ['calendar', 'Calendar']], ui.pace, (v) => { ui.pace = v; redraw(); }),
-    h('div', null, h('p', { class: `pace-title ${tone}` }, title), h('p', { class: 'soft' }, text)),
-    ui.pace === 'graph' ? [paceLines(f), h('p', { class: 'key-line lines' }, key('k-real', 'Spent'), key('k-plan', 'Even plan'), f.rate !== null && f.last !== today && key(`k-next ${f.runsOut ? 'bad' : ''}`, 'At this pace'))]
-      : [h('p', { class: 'soft' }, f.rate === null ? 'Money left at the end of each day.' : 'Money left at the end of each day, if you go on like this.'), paceCalendar(f, today),
-        h('p', { class: 'key-line' }, key('left-fine', 'On plan'), key('left-fast', 'Behind'), key('left-out', 'Run out'))],
-    h('div', { class: 'flow-sides' }, h('div', { class: 'grow' }, h('small', null, f.early ? 'Your usual day' : 'Your pace now'), h('strong', null, f.rate === null ? 'Too early' : rate), f.rate !== null && h('small', null, 'a day')),
-      h('div', { class: 'grow' }, h('small', null, 'To last the month'), h('strong', { class: f.perDay > 0 ? 'in' : 'over' }, whole(f.perDay)), h('small', null, 'a day')))),
+    ui.pace === 'graph' ? [h('div', null, h('p', { class: `pace-title ${tone}` }, title), h('p', { class: 'soft' }, text)),
+      paceLines(f), h('p', { class: 'key-line lines' }, key('k-real', 'Spent'), key('k-plan', 'Even plan'), f.rate !== null && f.last !== today && key(`k-next ${f.runsOut ? 'bad' : ''}`, 'At this pace')),
+      h('div', { class: 'flow-sides' }, side(f.early ? 'Your usual day' : 'Your pace now', f.rate === null ? 'Too early' : rate, f.rate !== null && 'a day'), side('To last the month', whole(f.perDay), 'a day', f.perDay > 0 ? 'in' : 'over'))]
+      : [h('div', null, h('p', { class: `pace-title ${mood}` }, head), h('p', { class: 'soft' }, words)),
+        paceCalendar(f, today), h('p', { class: 'key-line' }, key('share-used', 'Used'), gap > 0 && key('share-early', 'Used early'), gap < 0 && key('share-saved', 'Saved')),
+        h('div', { class: 'flow-sides' }, side("One day's share", whole(f.aDay), 'for every day'), side('Spent today', whole(f.todaySpent), `${Math.round((f.todaySpent / f.aDay) * 100)}% of one share`, f.todaySpent > f.aDay && 'over'))]),
   budgets,
   tips.length > 0 && section('What would help', list(tips))];
 }
@@ -240,7 +244,7 @@ export function pace() {
       list(over ? more('table', `${name} report`, () => openReport(m)) : more('plan', 'Go to Plan', () => go('plan'))))];
   }
   const line = (b) => b.gone ? [h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : 'Used up')]
-    : [b.runsOut ? h('em', { class: 'late' }, `Runs out on ${C.fmtDate(b.runsOut)}`) : Math.abs(b.ahead) > b.aDay && b.ahead > 0 ? 'Ahead, but it lasts' : 'On plan', `, up to ${whole(b.perDay)} a day`];
+    : [b.runsOut ? h('em', { class: 'late' }, `Runs out on ${C.fmtDate(b.runsOut)}`) : Math.abs(b.ahead) > b.aDay && b.ahead > 0 ? `Used up to ${C.fmtDate(b.usedTo)}` : 'On plan', `, up to ${whole(b.perDay)} a day`];
   const needs = C.round2(f.needs - C.sum(expected(m).map((p) => ({ amount: p.remaining }))));
   const coming = needs >= 1 && list(h('div', { class: 'row' }, mark('cash', 'red'), h('span', { class: 'grow' }, h('span', { class: 'label' }, `${whole(needs)} still has to come in`),
     h('small', null, `For ${whole(C.summary(m, today).toPay)} still to pay and the rest of these budgets`))));

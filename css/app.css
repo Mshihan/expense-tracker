@@ -241,13 +241,14 @@ section > h2 + p { margin-top: -8px; }
 .scale, .scale.soft { font: var(--foot); }
 .scale i { width: 16px; height: 16px; border-radius: 4px; background: var(--shade); }
 
-.cell.left-blank { --shade: transparent; }
-.cell.left-fine { --shade: light-dark(#c9edd6, #17603c); }
-.cell.left-fast { --shade: light-dark(#ffdf9e, #75500a); }
-.cell.left-out { --shade: light-dark(#ffc9c4, #8f2435); }
-.cell.ahead { box-shadow: none; }
-.cell.today > span:has(+ small) { width: 28px; font-size: 13px; line-height: 20px; text-align: center; }
-.key-line .left-fine { --c: light-dark(#16a34a, #2f9e63); } .key-line .left-fast { --c: light-dark(#e69500, #c98a17); } .key-line .left-out { --c: light-dark(#d93a3a, #d9455c); }
+/* A day's share fills from the bottom, like the glass on Home. */
+[class*=share-] { --fill: color-mix(in oklab, var(--tint) 40%, var(--raise)); --c: var(--fill); }
+.share-early { --fill: light-dark(#ffc766, #875c0c); }
+.share-saved { --fill: light-dark(#c9edd6, #17603c); }
+.cell[class*=share-] { --shade: linear-gradient(to top, var(--fill) calc(var(--v) * 100%), var(--bg) 0); }
+.cell.share-saved { --shade: linear-gradient(var(--fill), var(--fill)); }
+.cell.share-free { --shade: var(--bg); box-shadow: none; color: var(--soft); }
+.cell.today > span { text-align: center; }
 
 .pace-title { font: var(--title3); letter-spacing: -.02em; }
 .pace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -583,3 +584,4 @@ input[type=checkbox]:disabled { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { *:not(.spin, .turner), *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } } /* a still ring would look stuck */
 @media (prefers-reduced-transparency: reduce) { nav { background: var(--raise); } }
 @media (forced-colors: active) { .meter i, .legend i, .cell { forced-color-adjust: none; } }
+@media (max-width: 350px) { .slab-top:has(> .icon-btn) .month-name { padding-inline: 12px 8px; font-size: 13px; } }
