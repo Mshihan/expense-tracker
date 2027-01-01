@@ -39,17 +39,18 @@ function go(name) {
   document.activeElement?.blur?.();
   const [base, page] = name.split('/'); // 'settings/lock' is the sheet Lock over Settings
   screen = base;
-  Object.assign(screens.ui, { allMonths: false, when: null, limit: 250 }); // Activity always starts on one month
-  history.replaceState(null, '', `#${base}`);
+  const budget = base === 'pace' && page; // 'pace/leisure' is the page of that budget
+  Object.assign(screens.ui, { allMonths: false, when: null, limit: 250, budget }); // Activity always starts on one month
+  history.replaceState(null, '', `#${budget ? name : base}`);
   draw();
   main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   main.scrollTop = 0;
-  if (page) screens.openSetting(page);
+  if (page && !budget) screens.openSetting(page);
 }
 
 function route() {
   const name = location.hash.slice(1);
-  if (name === 'add') { go('home'); openEntry(null, screens.addTo()); } else if (['home', 'activity', 'insights', 'plan', 'settings'].includes(name.split('/')[0])) go(name);
+  if (name === 'add') { go('home'); openEntry(null, screens.addTo()); } else if (['home', 'activity', 'insights', 'plan', 'pace', 'settings'].includes(name.split('/')[0])) go(name);
   else go('home');
 }
 

@@ -41,6 +41,36 @@ export function heatmap(cyc, today, selected, onPick) {
     ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('b', { 'aria-hidden': 'true' }, d)), blanks, cells);
 }
 
+/** Spending so far and where it is heading, against an even plan. Lines stretch with the card; words and dots are HTML, so they do not. */
+export function paceLines(f) {
+  const end = f.days.at(-1), drawn = f.days.filter((d) => d.future && (!f.runsOut || d.date <= f.runsOut)), top = Math.max(f.total, f.spent, f.rate === null ? 0 : Math.min(end.spent, f.total)) * 1.04;
+  const x = (i) => ((i + 1) / f.days.length) * 100, y = (v) => 100 - (v / top) * 100, at = (d) => `${x(f.days.indexOf(d)).toFixed(2)} ${y(Math.min(d.spent, top)).toFixed(2)}`;
+  const line = (cls, points) => h('path', { class: cls, d: `M${points.join('L')}`, 'vector-effect': 'non-scaling-stroke' });
+  const now = f.days[f.past - 1], out = f.runsOut && { i: f.days.findIndex((d) => d.date === f.runsOut) }, day = (d) => fmtDate(d.date);
+  const tick = (text, i, cls = '') => h('span', { class: cls, vars: { x: x(i) / 100 } }, text), near = (a, b, room = 26) => Math.abs(x(a) - x(b)) < room;
+  return h('div', { class: 'pace', role: 'img', 'aria-label': `${fmtRs(Math.round(f.spent))} of ${fmtRs(Math.round(f.total))} spent by ${day(now)}, where an even plan has ${fmtRs(Math.round(now.plan))}.${f.runsOut ? ` At this pace it is gone on ${fmtDate(f.runsOut)}.` : ''}` },
+    h('span', { class: 'pace-top' }, `${fmtRs(Math.round(f.total))} for the month`),
+    h('div', { class: 'pace-plot' }, h('svg', { viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+      line('pace-limit', [`0 ${y(f.total)}`, `100 ${y(f.total)}`]), line('pace-plan', ['0 100', `100 ${y(f.total)}`]),
+      f.rate !== null && drawn.length > 0 && line(`pace-next ${f.runsOut ? 'bad' : ''}`, [now, ...drawn].map(at)), line('pace-real', ['0 100', ...f.days.slice(0, f.past).map(at)])),
+      h('i', { vars: { x: x(f.past - 1) / 100, y: y(Math.min(f.spent, top)) / 100 } }), out && h('i', { class: 'bad', vars: { x: x(out.i) / 100, y: y(f.total) / 100 } })),
+    h('div', { class: 'pace-days', 'aria-hidden': 'true' }, !near(f.past - 1, 0) && tick(day(f.days[0]), 0, 'first'), tick('Today', f.past - 1, f.past < 3 ? 'first' : x(f.past - 1) > 93 ? 'last' : ''),
+      out && !near(out.i, f.past - 1, 19) && tick(fmtDate(f.runsOut), out.i, x(out.i) > 93 ? 'last over' : 'over'), !near(out ? out.i : f.past - 1, f.days.length - 1) && !near(f.past - 1, f.days.length - 1) && tick(day(end), f.days.length - 1, 'last')));
+}
+
+/** The whole month ahead: what is left of the money at the end of each day, as it was and as it will be at this pace. */
+export function paceCalendar(f, today) {
+  const kind = (d) => (d.left === null ? 'blank' : d.left <= 0 ? 'out' : d.spent > d.plan + 0.005 ? 'fast' : 'fine');
+  const word = { blank: '', out: 'nothing', fast: 'behind the plan', fine: 'on plan' };
+  const [, first] = f.days[0].date.split('-').map(Number);
+  return h('div', { class: 'heat' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('b', { 'aria-hidden': 'true' }, d)), Array.from({ length: weekday(f.days[0].date) }, () => h('span')),
+    f.days.map((d) => {
+      const [, m, n] = d.date.split('-').map(Number), k = kind(d);
+      return h('div', { class: `cell left-${k} ${d.future ? 'ahead' : ''} ${d.date === today ? 'today' : ''}`, role: 'img', 'aria-label': `${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}${d.left === null ? '' : `, ${d.left < 0 ? `${fmtRs(Math.round(-d.left))} short` : `${fmtRs(Math.round(d.left))} left`}${d.future ? ' at this pace' : ''}, ${word[k]}`}` },
+        h('span', null, n === 1 && m !== first ? `1 ${monthName(2024, m, 'short')}` : String(n)), d.left !== null && h('small', null, fmtShort(d.left)));
+    }));
+}
+
 /** Horizontal bar with an optional marker for last month. */
 export const meter = (cls, value, max, marker) => h('div', { class: `meter ${cls}`, 'aria-hidden': 'true' },
   h('i', { vars: { w: max > 0 ? Math.min(1, value / max) : 0 } }),

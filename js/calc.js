@@ -172,6 +172,67 @@ export function tightBudgets(months, today) {
     .sort((a, b) => b.used - a.used);
 }
 
+/** So few days say little about a month: until then the usual day of the months before stands in. */
+const EARLY = 5;
+
+/**
+ * Where day-to-day spending is heading: an even plan for the month, what was spent, and the day the money runs out at this pace.
+ * The money is what Home says is free to spend, so both name the same amount a day. Scheduled records are in neither line.
+ * The sheet's script works out the same in runsOut_, to warn about it. Null when there is nothing to plan with.
+ * With `key`, the same for the budget of that category alone.
+ */
+export function forecast(months, month, today, key) {
+  const s = summary(month, today), { start } = cycle(month, today), last = monthEnd(month);
+  const rows = month.plan.filter((p) => p.tracks === key);
+  const left = key ? round2(sum(rows) + Math.min(...rows.map((p) => p.remaining - p.amount)) - heldFor(month, key))
+    : s.hasIncome ? s.spendable : s.planLeft; // before the income is in, only the budgets can tell
+  if (!s.daysLeft || start > today || !Number.isFinite(left)) return null;
+  const ofPlan = left === s.planLeft, counts = (m) => {
+    const bills = new Set(billsOf(m).filter((p) => p.type).map((p) => `${p.type}:${norm(p.label)}`));
+    return m.entries.filter((e) => (key ? e.key === key : ofPlan ? s.tracked.includes(e.key) : isDayKey(e.key)) && !bills.has(`${e.key}:${norm(e.activity)}`));
+  };
+  const mine = counts(month), spent = sum(mine), total = round2(left + spent);
+  if (total <= 0) return null;
+  const all = daysBetween(start, last) + 1, past = daysBetween(start, today) + 1, rest = all - past, aDay = total / all;
+  const before = months.slice(0, months.indexOf(month)).filter((m) => m.entries.some((e) => e.key !== 'income')).slice(-3);
+  const usual = before.length ? round2(before.reduce((t, m) => t + sum(counts(m)) / cycle(m, today).days.length, 0) / before.length) : null;
+  const early = past < EARLY, rate = early ? usual : round2(spent / past);
+  const short = rate === null ? null : round2(rate * rest - left), ahead = round2(spent - aDay * past);
+  const gone = left <= 0, runsOut = !gone && short > aDay ? addDays(today, Math.ceil(left / rate)) : null;
+
+  // A mistaken or later date has no place on the line, but its money is gone: it counts on the nearest day.
+  const on = {};
+  for (const e of mine) { const d = e.date < start ? start : e.date > today ? today : e.date; on[d] = (on[d] || 0) + e.amount; }
+  let sofar = 0;
+  const days = Array.from({ length: all }, (_, i) => {
+    const date = addDays(start, i), future = i >= past;
+    sofar += future ? rate || 0 : on[date] || 0;
+    return { date, future, spent: round2(sofar), plan: round2(aDay * (i + 1)), left: future && rate === null ? null : round2(total - sofar) };
+  });
+
+  const tips = [];
+  if (!early && rest && (runsOut || gone)) {
+    const habit = topActivities({ entries: mine }, Infinity, () => true).find((a) => a.count >= 3);
+    if (habit) tips.push({ kind: 'habit', ...habit, saves: Math.round((habit.amount / past) * rest / 2) });
+    const pause = Math.ceil(ahead / aDay);
+    if (pause > 0 && pause <= rest) tips.push({ kind: 'pause', days: pause });
+  }
+  return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, ofPlan, tips };
+}
+
+/** Every day-to-day budget with its own forecast: used up first, then those that run out soonest. `f` is null when scheduled records take all of it. */
+export function paceBudgets(months, month, today) {
+  const when = ({ f }) => (!f ? '2' : f.gone ? '0' : f.runsOut ? `1${f.runsOut}` : '2');
+  return budgetsOf(month).filter((p, i, all) => isDayKey(p.tracks) && p.amount > 0 && all.findIndex((x) => x.tracks === p.tracks) === i)
+    .map((p) => ({ p, f: forecast(months, month, today, p.tracks) })).sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
+}
+
+/** The month that is running now, when its money will not last. */
+export function paceWarning(months, today) {
+  const m = months.find((x) => today.startsWith(monthStart(x).slice(0, 7))), f = m && forecast(months, m, today);
+  return f && !f.early && f.runsOut ? { m, f } : null;
+}
+
 /** The month that ended last week or less ago, to look back on. */
 export function monthOver(months, today) {
   const [year, month, day] = today.split('-').map(Number);

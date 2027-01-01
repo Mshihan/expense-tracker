@@ -241,6 +241,37 @@ section > h2 + p { margin-top: -8px; }
 .scale, .scale.soft { font: var(--foot); }
 .scale i { width: 16px; height: 16px; border-radius: 4px; background: var(--shade); }
 
+.cell.left-blank { --shade: transparent; }
+.cell.left-fine { --shade: light-dark(#c9edd6, #17603c); }
+.cell.left-fast { --shade: light-dark(#ffdf9e, #75500a); }
+.cell.left-out { --shade: light-dark(#ffc9c4, #8f2435); }
+.cell.ahead { box-shadow: none; }
+.cell.today > span:has(+ small) { width: 28px; font-size: 13px; line-height: 20px; text-align: center; }
+.key-line .left-fine { --c: light-dark(#16a34a, #2f9e63); } .key-line .left-fast { --c: light-dark(#e69500, #c98a17); } .key-line .left-out { --c: light-dark(#d93a3a, #d9455c); }
+
+.pace-title { font: var(--title3); letter-spacing: -.02em; }
+.pace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.pace-top { font: var(--cap); color: var(--soft); }
+.pace-plot { position: relative; height: 148px; }
+.pace svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pace path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.pace .pace-limit { stroke: var(--line); stroke-width: 1; }
+.pace .pace-plan { stroke: var(--soft); stroke-dasharray: 6 5; }
+.pace .pace-real { stroke: var(--tint); stroke-width: 3; }
+.pace .pace-next { stroke: var(--tint); stroke-dasharray: 1 6; stroke-width: 3; }
+.pace .pace-next.bad { stroke: var(--bad); }
+.pace-plot i { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); width: 12px; height: 12px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--tint); box-shadow: 0 0 0 2px var(--raise); }
+.pace-plot i.bad { background: var(--bad); }
+.pace-days { position: relative; height: 20px; font: var(--cap); color: var(--soft); }
+.pace-days span { position: absolute; left: calc(var(--x) * 100%); transform: translateX(-50%); white-space: nowrap; }
+.pace-days .first { left: 0; transform: none; }
+.pace-days .last { left: auto; right: 0; transform: none; }
+.pace-days .over { color: var(--bad); }
+.key-line.lines i { width: 20px; height: 0; border-radius: 0; background: none; border-top: 3px solid var(--tint); }
+.key-line.lines .k-plan i { border-top: 2px dashed var(--soft); }
+.key-line.lines .k-next i { border-top-style: dotted; }
+.key-line.lines .k-next.bad i { border-top-color: var(--bad); }
+
 .meter { position: relative; height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--c) 16%, var(--raise)); box-shadow: inset 0 1px 2px var(--s2); }
 .meter i { display: block; height: 100%; width: calc(var(--w) * 100%); border-radius: 4px; background: linear-gradient(rgb(255 255 255 / .35), rgb(255 255 255 / 0) 60%) var(--c); }
 .meter b { position: absolute; top: -4px; bottom: -4px; left: calc(var(--w) * 100% - 1px); width: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--raise); }

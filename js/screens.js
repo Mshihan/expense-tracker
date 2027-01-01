@@ -5,15 +5,15 @@ import * as C from './calc.js';
 import { lockSettings, lockState } from './lock.js';
 import * as S from './store.js';
 import { liveTarget, stuckAdd, REJECTED } from './queue.js';
-import { ring, heatmap, meter, monthColumns } from './charts.js';
+import { ring, heatmap, meter, monthColumns, paceCalendar, paceLines } from './charts.js';
 import { water } from './water.js';
 import { openEntry, deleteEntry, saved, attempt } from './entry.js';
 import { readMessage, alreadyLogged } from './bank.js';
 import { learn } from './suggest.js';
-import { alerts, canNotify, countOf, dayOf, dueSoon, ringOf, sawBudget, sawMonth, setHour, turnOff, turnOn, whenOf } from './remind.js';
+import { alerts, canNotify, countOf, dayOf, dueSoon, ringOf, sawBudget, sawMonth, sawPace, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
-export const ui = { monthId: null, day: null, ringScope: 'money', insight: 'days', query: '', filter: null, allMonths: false, when: null, limit: 250, guide: false };
+export const ui = { monthId: null, day: null, ringScope: 'money', pace: 'graph', budget: null, insight: 'days', query: '', filter: null, allMonths: false, when: null, limit: 250, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
@@ -164,6 +164,10 @@ function bellList(close) {
         a.over ? h('em', { class: 'late' }, `${C.fmtRs(-a.p.remaining)} over ${C.fmtRs(a.p.amount)}`) : `${C.fmtRs(a.p.remaining)} left of ${C.fmtRs(a.p.amount)}`, () => { sawBudget(a); setMonth(a.m.id); go('plan'); },
         h('button', { class: 'icon-btn', 'aria-label': `Hide the warning about ${a.p.label}`, onclick: () => { close(); sawBudget(a); } }, icon('close')));
     }
+    if (a.kind === 'pace') {
+      return row(mark('insights', 'red'), `Your money runs out on ${C.fmtDate(a.f.runsOut)}`, `At this pace. Up to ${C.fmtRs(a.f.perDay)} a day makes it last`, () => { sawPace(a.m); setMonth(a.m.id); go('pace'); },
+        h('button', { class: 'icon-btn', 'aria-label': 'Hide the warning about your spending pace', onclick: () => { close(); sawPace(a.m); } }, icon('close')));
+    }
     if (a.kind === 'month') {
       const { left, income, out } = C.summary(a.m, today);
       return row(mark('calendar', left < 0 ? 'red' : 'saving'), `${C.monthLabel(a.m).split(' ')[0]}: ${C.fmtRs(Math.abs(left))} ${left < 0 ? 'overspent' : 'left'}`, `${C.fmtRs(income)} came in, ${C.fmtRs(out)} went out`, () => { sawMonth(a.m); setMonth(a.m.id); go('insights'); openReport(a.m); },
@@ -193,6 +197,54 @@ function whyNothing(s) {
   if (s.spendable === s.planLeft) return s.planLeft < 0 ? `the day-to-day plan is ${whole(-s.planLeft)} over.` : 'the day-to-day plan is used up.';
   if (s.toPay) return 'what is still to pay is more than what is left.';
   return 'the money for this month is used up.';
+}
+
+/** Is the money going too fast, when does it run out, and what would help: for all of it, or for one budget. */
+function paceCard(f, today, one, budgets) {
+  const end = C.fmtDate(f.last).replace(' ', '\u00a0'), off = Math.abs(f.ahead) > f.aDay, over = f.ahead > 0, rate = f.rate !== null && whole(f.rate), money = one ? 'this budget' : 'the money';
+  const [tone, title, text] = f.gone ? ['over', f.left < 0 ? `${whole(-f.left)} over the plan` : 'Used up', f.last === today ? 'Today is the last day of the month.' : `${plural(C.daysBetween(today, f.last), 'day')} still to go until ${end}.`]
+    : f.runsOut ? ['over', f.early && !(off && over) ? 'Your usual pace is too fast' : `${whole(Math.max(f.ahead, 0))} over today's plan`, `At your ${f.early ? 'usual ' : ''}${rate} a day, ${money} runs out on ${C.fmtDate(f.runsOut).replace(' ', '\u00a0')}.`]
+    : [off && over ? '' : 'in', off && !over ? `${whole(-f.ahead)} under today's plan` : off ? `${whole(f.ahead)} over today's plan` : 'On plan', f.rate === null ? 'The first 5 days show where the month is heading.' : f.last === today ? 'This is the last day of the month.' : f.short > 0 ? `At ${rate} a day, it lasts until about ${end}.` : `At ${f.early ? 'your usual ' : ''}${rate} a day, about ${whole(-f.short)} is left on ${end}.`];
+  const row = (pic, text, small) => h('div', { class: 'row' }, pic, h('span', { class: 'grow' }, h('span', { class: 'label' }, text), h('small', null, small)));
+  const tips = f.tips.map((t) => t.kind === 'habit' ? row(activityMark(t.label, t.key), `${t.label}: half as often`, `${t.count} times so far. Saves about ${whole(t.saves)} by ${end}`)
+    : row(mark('calendar', 'slate'), `${plural(t.days, 'day')} without spending`, `Puts ${one ? 'this budget' : 'you'} back on plan`));
+  const key = (cls, text) => h('span', { class: cls }, h('i'), text);
+  return [h('div', { class: 'card stack lift pace-card' },
+    seg('Show', [['graph', 'Graph'], ['calendar', 'Calendar']], ui.pace, (v) => { ui.pace = v; redraw(); }),
+    h('div', null, h('p', { class: `pace-title ${tone}` }, title), h('p', { class: 'soft' }, text)),
+    ui.pace === 'graph' ? [paceLines(f), h('p', { class: 'key-line lines' }, key('k-real', 'Spent'), key('k-plan', 'Even plan'), f.rate !== null && f.last !== today && key(`k-next ${f.runsOut ? 'bad' : ''}`, 'At this pace'))]
+      : [h('p', { class: 'soft' }, f.rate === null ? 'Money left at the end of each day.' : 'Money left at the end of each day, if you go on like this.'), paceCalendar(f, today),
+        h('p', { class: 'key-line' }, key('left-fine', 'On plan'), key('left-fast', 'Behind'), key('left-out', 'Run out'))],
+    h('div', { class: 'flow-sides' }, h('div', { class: 'grow' }, h('small', null, f.early ? 'Your usual day' : 'Your pace now'), h('strong', null, f.rate === null ? 'Too early' : rate), f.rate !== null && h('small', null, 'a day')),
+      h('div', { class: 'grow' }, h('small', null, 'To last the month'), h('strong', { class: f.perDay > 0 ? 'in' : 'over' }, whole(f.perDay)), h('small', null, 'a day')))),
+  budgets,
+  tips.length > 0 && section('What would help', list(tips))];
+}
+
+/** Its own page: the whole month first, then every budget, which opens to the same picture of itself. */
+export function pace() {
+  const all = S.months(), m = current(all);
+  if (!m) return emptyState();
+  const today = C.todayStr(), budgets = C.paceBudgets(all, m, today), one = budgets.find((b) => b.f && b.p.tracks === ui.budget), name = C.monthName(m.year, m.month);
+  const top = h('header', { class: 'slab' }, h('div', { class: 'slab-top' }, h('button', { class: 'icon-btn', 'aria-label': one ? 'Back to spending pace' : 'Back to Home', onclick: () => go(one ? 'pace' : 'home') }, icon('back')),
+    h('div', { class: 'title' }, h('h1', null, one ? one.p.label : 'Pace')), !one && monthNav(all, m)));
+  const more = (pic, text, onclick) => h('button', { class: 'more', onclick }, icon(pic), text);
+  if (one) {
+    return [top, h('div', { class: 'body' }, paceCard(one.f, today, true),
+      list(more('activity', 'See its entries', () => { ui.filter = one.p.tracks; go('activity'); }), more('plan', 'Change this budget', () => planSheet(m, 'budget', one.p))))];
+  }
+  const f = C.forecast(all, m, today), fast = budgets.filter((b) => b.f && (b.f.gone || b.f.runsOut)).length;
+  if (!f) {
+    const over = C.monthEnd(m) < today;
+    return [top, h('div', { class: 'body' }, h('p', { class: 'empty' }, over ? `${name} is over. Its report shows how it went.` : 'There is nothing to plan with yet. Set your budgets in Plan first.'),
+      list(over ? more('table', `${name} report`, () => openReport(m)) : more('plan', 'Go to Plan', () => go('plan'))))];
+  }
+  const line = (b) => b.gone ? [h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : 'Used up')]
+    : [b.runsOut ? h('em', { class: 'late' }, `Runs out on ${C.fmtDate(b.runsOut)}`) : Math.abs(b.ahead) > b.aDay && b.ahead > 0 ? 'Ahead, but it lasts' : 'On plan', `, up to ${whole(b.perDay)} a day`];
+  return [top, h('div', { class: 'body' }, paceCard(f, today, false, budgets.length > 0 && section('Each budget', h('p', { class: 'soft' }, `${fast ? `${fast} of ${budgets.length} ${fast === 1 ? 'is' : 'are'} going too fast.` : 'None is going too fast.'} The upright mark is today's plan.`),
+      list(budgets.map(({ p, f: b }) => (b ? h('button', { class: 'row budget', onclick: () => go(`pace/${p.tracks}`) }, mark(catIcon(p.tracks), colorOf(p.tracks)),
+        h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow clip' }, p.label), h('span', { class: 'num' }, `${Math.round((b.spent / b.total) * 100)}%`)),
+          meter(catClass(p.tracks), b.spent, b.total, b.days[b.past - 1].plan), h('small', null, line(b))), icon('next')) : budgetRow(p, `${p.label} budget`, () => go('plan'), C.heldFor(m, p.tracks))))))))];
 }
 
 export function home() {
@@ -239,7 +291,9 @@ export function home() {
       : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
   const limits = C.budgetsOf(m);
-  const budgets = limits.length > 0 && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go('plan'), C.heldFor(m, p.tracks)))));
+  const paced = running && C.forecast(all, m, today);
+  const budgets = (limits.length > 0 || paced) && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go(paced && C.isDayKey(p.tracks) ? `pace/${p.tracks}` : 'plan'), C.heldFor(m, p.tracks))),
+    paced && h('button', { class: 'more', onclick: () => go('pace') }, icon('insights'), 'Spending pace')));
 
   // Whatever month is on screen, bills due by tomorrow or up to a week late come first.
   const dated = C.dueBills(all, dayOf, today), urgent = dated.filter((b) => b.days <= 1 && b.days >= -7);
@@ -405,7 +459,7 @@ export function insights() {
   const today = C.todayStr(), prev = all[all.indexOf(m) - 1];
   const views = { days: () => daysView(m, today), categories: () => categoriesView(m, prev, today), months: () => monthsView(all, m, today) };
   return [head('Insights', monthNav(all, m)), h('div', { class: 'body' }, flowCard(m, prev, today),
-    m.entries.length > 0 && list(h('button', { class: 'more', onclick: () => openReport(m) }, icon('table'), `${C.monthName(m.year, m.month)} report`)),
+    m.entries.length > 0 && list(C.forecast(all, m, today) && h('button', { class: 'more', onclick: () => go('pace') }, icon('insights'), 'Spending pace'), h('button', { class: 'more', onclick: () => openReport(m) }, icon('table'), `${C.monthName(m.year, m.month)} report`)),
     seg('Show', [['days', 'Days'], ['categories', 'Categories'], ['months', 'Months']], ui.insight, (v) => { ui.insight = v; redraw(); }),
     views[ui.insight]())];
 }
