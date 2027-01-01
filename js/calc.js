@@ -177,7 +177,8 @@ const EARLY = 5;
 
 /**
  * Where day-to-day spending is heading: an even plan for the month, what was spent, and the day the money runs out at this pace.
- * The money is what Home says is free to spend, so both name the same amount a day. Scheduled records are in neither line.
+ * The money is what the budgets allow; only without budgets is it what the bills leave over. Pay can come in halves, so a month that
+ * cannot cover its bills yet still has a plan: `needs` is what must still come in for both. Scheduled records are in neither line.
  * The sheet's script works out the same in runsOut_, to warn about it. Null when there is nothing to plan with.
  * With `key`, the same for the budget of that category alone.
  */
@@ -185,9 +186,9 @@ export function forecast(months, month, today, key) {
   const s = summary(month, today), { start } = cycle(month, today), last = monthEnd(month);
   const rows = month.plan.filter((p) => p.tracks === key);
   const left = key ? round2(sum(rows) + Math.min(...rows.map((p) => p.remaining - p.amount)) - heldFor(month, key))
-    : s.hasIncome ? s.spendable : s.planLeft; // before the income is in, only the budgets can tell
+    : s.tracked.length || !s.hasIncome ? s.planLeft : s.spendable;
   if (!s.daysLeft || start > today || !Number.isFinite(left)) return null;
-  const ofPlan = left === s.planLeft, counts = (m) => {
+  const ofPlan = s.tracked.length > 0, counts = (m) => {
     const bills = new Set(billsOf(m).filter((p) => p.type).map((p) => `${p.type}:${norm(p.label)}`));
     return m.entries.filter((e) => (key ? e.key === key : ofPlan ? s.tracked.includes(e.key) : isDayKey(e.key)) && !bills.has(`${e.key}:${norm(e.activity)}`));
   };
@@ -217,7 +218,7 @@ export function forecast(months, month, today, key) {
     const pause = Math.ceil(ahead / aDay);
     if (pause > 0 && pause <= rest) tips.push({ kind: 'pause', days: pause });
   }
-  return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, ofPlan, tips };
+  return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, needs: ofPlan ? round2(Math.max(left, 0) + s.toPay - s.left) : 0, tips };
 }
 
 /** Every day-to-day budget with its own forecast: used up first, then those that run out soonest. `f` is null when scheduled records take all of it. */

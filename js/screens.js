@@ -241,10 +241,13 @@ export function pace() {
   }
   const line = (b) => b.gone ? [h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : 'Used up')]
     : [b.runsOut ? h('em', { class: 'late' }, `Runs out on ${C.fmtDate(b.runsOut)}`) : Math.abs(b.ahead) > b.aDay && b.ahead > 0 ? 'Ahead, but it lasts' : 'On plan', `, up to ${whole(b.perDay)} a day`];
-  return [top, h('div', { class: 'body' }, paceCard(f, today, false, budgets.length > 0 && section('Each budget', h('p', { class: 'soft' }, `${fast ? `${fast} of ${budgets.length} ${fast === 1 ? 'is' : 'are'} going too fast.` : 'None is going too fast.'} The upright mark is today's plan.`),
+  const needs = C.round2(f.needs - C.sum(expected(m).map((p) => ({ amount: p.remaining }))));
+  const coming = needs >= 1 && list(h('div', { class: 'row' }, mark('cash', 'red'), h('span', { class: 'grow' }, h('span', { class: 'label' }, `${whole(needs)} still has to come in`),
+    h('small', null, `For ${whole(C.summary(m, today).toPay)} still to pay and the rest of these budgets`))));
+  return [top, h('div', { class: 'body' }, paceCard(f, today, false, [coming, budgets.length > 0 && section('Each budget', h('p', { class: 'soft' }, `${fast ? `${fast} of ${budgets.length} ${fast === 1 ? 'is' : 'are'} going too fast.` : 'None is going too fast.'} The upright mark is today's plan.`),
       list(budgets.map(({ p, f: b }) => (b ? h('button', { class: 'row budget', onclick: () => go(`pace/${p.tracks}`) }, mark(catIcon(p.tracks), colorOf(p.tracks)),
         h('div', { class: 'cmp grow' }, h('div', { class: 'cmp-top' }, h('span', { class: 'grow clip' }, p.label), h('span', { class: 'num' }, `${Math.round((b.spent / b.total) * 100)}%`)),
-          meter(catClass(p.tracks), b.spent, b.total, b.days[b.past - 1].plan), h('small', null, line(b))), icon('next')) : budgetRow(p, `${p.label} budget`, () => go('plan'), C.heldFor(m, p.tracks))))))))];
+          meter(catClass(p.tracks), b.spent, b.total, b.days[b.past - 1].plan), h('small', null, line(b))), icon('next')) : budgetRow(p, `${p.label} budget`, () => go('plan'), C.heldFor(m, p.tracks))))))]))];
 }
 
 export function home() {
@@ -291,7 +294,7 @@ export function home() {
       : h('p', { class: 'empty' }, scope === 'money' ? 'No money in or out yet.' : 'No spending yet.')));
 
   const limits = C.budgetsOf(m);
-  const paced = running && C.forecast(all, m, today);
+  const paced = running && C.monthStart(m) <= C.addDays(today, 14);
   const budgets = (limits.length > 0 || paced) && section('Budgets', list(limits.map((p) => budgetRow(p, `${p.label} budget`, () => go(paced && C.isDayKey(p.tracks) ? `pace/${p.tracks}` : 'plan'), C.heldFor(m, p.tracks))),
     paced && h('button', { class: 'more', onclick: () => go('pace') }, icon('insights'), 'Spending pace')));
 
@@ -459,7 +462,7 @@ export function insights() {
   const today = C.todayStr(), prev = all[all.indexOf(m) - 1];
   const views = { days: () => daysView(m, today), categories: () => categoriesView(m, prev, today), months: () => monthsView(all, m, today) };
   return [head('Insights', monthNav(all, m)), h('div', { class: 'body' }, flowCard(m, prev, today),
-    m.entries.length > 0 && list(C.forecast(all, m, today) && h('button', { class: 'more', onclick: () => go('pace') }, icon('insights'), 'Spending pace'), h('button', { class: 'more', onclick: () => openReport(m) }, icon('table'), `${C.monthName(m.year, m.month)} report`)),
+    m.entries.length > 0 && list(C.monthEnd(m) >= today && h('button', { class: 'more', onclick: () => go('pace') }, icon('insights'), 'Spending pace'), h('button', { class: 'more', onclick: () => openReport(m) }, icon('table'), `${C.monthName(m.year, m.month)} report`)),
     seg('Show', [['days', 'Days'], ['categories', 'Categories'], ['months', 'Months']], ui.insight, (v) => { ui.insight = v; redraw(); }),
     views[ui.insight]())];
 }
