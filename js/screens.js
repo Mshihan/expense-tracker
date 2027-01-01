@@ -13,7 +13,7 @@ import { learn } from './suggest.js';
 import { alerts, canNotify, countOf, dayOf, dueSoon, ringOf, sawBudget, sawMonth, sawPace, setHour, turnOff, turnOn, whenOf } from './remind.js';
 
 /** What the user is looking at. Not saved: every launch starts on C.launchMonth. */
-export const ui = { monthId: null, day: null, ringScope: 'money', pace: 'graph', budget: null, insight: 'days', query: '', filter: null, allMonths: false, when: null, limit: 250, guide: false };
+export const ui = { monthId: null, day: null, ringScope: 'money', pace: 'graph', budget: null, paceDay: null, insight: 'days', query: '', filter: null, allMonths: false, when: null, limit: 250, guide: false };
 let go, redraw;
 export function setup(handlers) { ({ go, redraw } = handlers); }
 
@@ -199,6 +199,9 @@ function whyNothing(s) {
   return 'the money for this month is used up.';
 }
 
+const shortDay = (d) => C.fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '').replaceAll(' ', '\u00a0');
+/** The day tapped in the pace calendar, when that is the view and the day is still to come in this month. */
+const pickedDay = (f, today) => (ui.pace === 'calendar' && ui.paceDay >= today && f.days.some((d) => d.date === ui.paceDay) ? ui.paceDay : null);
 /** Is the money going too fast, when does it run out, and what would help: for all of it, or for one budget. */
 function paceCard(f, today, one, budgets) {
   const end = C.fmtDate(f.last).replace(' ', '\u00a0'), off = Math.abs(f.ahead) > f.aDay, over = f.ahead > 0, rate = f.rate !== null && whole(f.rate), money = one ? 'this budget' : 'the money';
@@ -208,6 +211,7 @@ function paceCard(f, today, one, budgets) {
   const gap = f.used - f.past, upTo = f.usedTo && `Used up to ${C.fmtDate(f.usedTo).replace(' ', '\u00a0')}`;
   const [mood, head, words] = f.left < 0 ? ['over', 'Every day is used', `And ${whole(-f.left)} more than that.`] : !f.used ? ['in', 'Nothing used yet', 'Every day still has its whole share.']
     : gap > 0 ? ['over', upTo, `${plural(gap, 'coming day')} ${gap === 1 ? 'is' : 'are'} already used.`] : gap < 0 ? ['in', upTo, `You have saved ${plural(-gap, 'day')} so far.`] : ['in', 'Used up to today', 'Just as planned.'];
+  const to = pickedDay(f, today), u = to && C.until(f, to), day = to && shortDay(to);
   const row = (pic, text, small) => h('div', { class: 'row' }, pic, h('span', { class: 'grow' }, h('span', { class: 'label' }, text), h('small', null, small)));
   const tips = f.tips.map((t) => t.kind === 'habit' ? row(activityMark(t.label, t.key), `${t.label}: half as often`, `${t.count} times so far. Saves about ${whole(t.saves)} by ${end}`)
     : row(mark('calendar', 'slate'), `${plural(t.days, 'day')} without spending`, `Puts ${one ? 'this budget' : 'you'} back on plan`));
@@ -219,8 +223,11 @@ function paceCard(f, today, one, budgets) {
       paceLines(f), h('p', { class: 'key-line lines' }, key('k-real', 'Spent'), key('k-plan', 'Even plan'), f.rate !== null && f.last !== today && key(`k-next ${f.runsOut ? 'bad' : ''}`, 'At this pace')),
       h('div', { class: 'flow-sides' }, side(f.early ? 'Your usual day' : 'Your pace now', f.rate === null ? 'Too early' : rate, f.rate !== null && 'a day'), side('To last the month', whole(f.perDay), 'a day', f.perDay > 0 ? 'in' : 'over'))]
       : [h('div', null, h('p', { class: `pace-title ${mood}` }, head), h('p', { class: 'soft' }, words)),
-        paceCalendar(f, today), h('p', { class: 'key-line' }, key('share-used', 'Used'), gap > 0 && key('share-early', 'Used early'), gap < 0 && key('share-saved', 'Saved')),
-        h('div', { class: 'flow-sides' }, side("One day's share", whole(f.aDay), 'for every day'), side('Spent today', whole(f.todaySpent), `${Math.round((f.todaySpent / f.aDay) * 100)}% of one share`, f.todaySpent > f.aDay && 'over'))]),
+        paceCalendar(f, today, to, (date) => { ui.paceDay = date; redraw(); }), h('p', { class: 'key-line' }, key('share-used', 'Used'), gap > 0 && key('share-early', 'Used early'), gap < 0 && key('share-saved', 'Saved')),
+        u ? h('div', { class: 'flow-sides', 'aria-live': 'polite' }, side(`Until ${day}`, whole(Math.max(0, u.free)), u.free > 0 ? 'you can spend' : `${whole(-u.free)} over by then`, u.free > 0 ? 'in' : 'over'),
+          u.free > 0 ? side('That is', whole(u.perDay), `a day for ${plural(u.days, 'day')}${u.tomorrow ? ' from tomorrow' : ''}`) : side('Back on plan', f.left < 0 ? 'Not this month' : shortDay(f.usedTo), f.left >= 0 && 'if you spend nothing'))
+        : h('div', { class: 'flow-sides' }, side("One day's share", whole(f.aDay), 'for every day'), side('Spent today', whole(f.todaySpent), `${Math.round((f.todaySpent / f.aDay) * 100)}% of one share`, f.todaySpent > f.aDay && 'over')),
+        !to && h('p', { class: 'soft' }, 'Tap a day to see what you can spend until then.')]),
   budgets,
   tips.length > 0 && section('What would help', list(tips))];
 }
@@ -243,7 +250,8 @@ export function pace() {
     return [top, h('div', { class: 'body' }, h('p', { class: 'empty' }, over ? `${name} is over. Its report shows how it went.` : 'There is nothing to plan with yet. Set your budgets in Plan first.'),
       list(over ? more('table', `${name} report`, () => openReport(m)) : more('plan', 'Go to Plan', () => go('plan'))))];
   }
-  const line = (b) => b.gone ? [h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : 'Used up')]
+  const to = pickedDay(f, today), till = (b, { free } = C.until(b, to)) => (free > 0 ? [h('em', { class: 'in' }, whole(free)), ` until ${shortDay(to)}`] : h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : `Nothing until ${shortDay(b.usedTo)}`));
+  const line = (b) => to ? till(b) : b.gone ? [h('em', { class: 'late' }, b.left < 0 ? `${whole(-b.left)} over` : 'Used up')]
     : [b.runsOut ? h('em', { class: 'late' }, `Runs out on ${C.fmtDate(b.runsOut)}`) : Math.abs(b.ahead) > b.aDay && b.ahead > 0 ? `Used up to ${C.fmtDate(b.usedTo)}` : 'On plan', `, up to ${whole(b.perDay)} a day`];
   const needs = C.round2(f.needs - C.sum(expected(m).map((p) => ({ amount: p.remaining }))));
   const coming = needs >= 1 && list(h('div', { class: 'row' }, mark('cash', 'red'), h('span', { class: 'grow' }, h('span', { class: 'label' }, `${whole(needs)} still has to come in`),

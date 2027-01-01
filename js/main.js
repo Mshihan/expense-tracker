@@ -40,7 +40,7 @@ function go(name) {
   const [base, page] = name.split('/'); // 'settings/lock' is the sheet Lock over Settings
   screen = base;
   const budget = base === 'pace' && page; // 'pace/leisure' is the page of that budget
-  Object.assign(screens.ui, { allMonths: false, when: null, limit: 250, budget }); // Activity always starts on one month
+  Object.assign(screens.ui, { allMonths: false, when: null, limit: 250, budget, ...(base !== 'pace' && { paceDay: null }) }); // Activity always starts on one month
   history.replaceState(null, '', `#${budget ? name : base}`);
   draw();
   main.querySelector('.chips [aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });

@@ -59,14 +59,14 @@ export function paceLines(f) {
 }
 
 /** Every day is one equal share of the money. Spending fills them from the first day on, so the last filled one says how far the money is used. */
-export function paceCalendar(f, today) {
+export function paceCalendar(f, today, picked, onPick) {
   const [, first] = f.days[0].date.split('-').map(Number);
   return h('div', { class: 'heat' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => h('b', { 'aria-hidden': 'true' }, d)), Array.from({ length: weekday(f.days[0].date) }, () => h('span')),
     f.days.map((d, i) => {
       const [, m, n] = d.date.split('-').map(Number), full = i < f.used ? Math.min(1, f.shares - i) : 0;
       const kind = full ? (d.future ? 'early' : 'used') : d.future ? 'free' : 'saved';
       const word = { early: 'used early', used: 'used', free: 'not used', saved: 'saved' }[kind];
-      return h('div', { class: `cell share-${kind} ${d.date === today ? 'today' : ''}`, vars: { v: full }, role: 'img', 'aria-label': `${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${full && full < 0.995 ? `${Math.round(full * 100)}% ` : ''}${word}` },
+      return h('button', { class: `cell share-${kind} ${d.date === today ? 'today' : ''}`, vars: { v: full }, disabled: d.date < today, 'aria-pressed': String(d.date === picked), onclick: () => onPick(d.date === picked ? null : d.date), 'aria-label': `${fmtDate(d.date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${full && full < 0.995 ? `${Math.round(full * 100)}% ` : ''}${word}` },
         n === 1 && m !== first ? h('small', null, monthName(2024, m, 'short')) : null, h('span', null, String(n)));
     }));
 }

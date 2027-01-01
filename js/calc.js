@@ -223,6 +223,13 @@ export function forecast(months, month, today, key) {
   return { total, spent, left, ahead, rate, early, gone, runsOut, short, aDay, perDay: Math.max(0, Math.floor(left / s.daysLeft)), days, past, last, shares, used, usedTo: used ? days[used - 1].date : null, todaySpent: round2(on[today] || 0), needs: ofPlan ? round2(Math.max(left, 0) + s.toPay - s.left) : 0, tips };
 }
 
+/** What forecast `f` lets you spend until the end of `date` and still be on plan that day. Today counts as a day to spend on until its own share is used. */
+export function until(f, date) {
+  const i = f.days.findIndex((d) => d.date === date), now = f.past - 1, tomorrow = i > now && f.todaySpent >= f.aDay - 0.005;
+  const free = round2(f.aDay * (i + 1) - f.spent), days = i - now + (tomorrow ? 0 : 1);
+  return { free, days, tomorrow, perDay: Math.max(0, Math.floor(free / days)) };
+}
+
 /** Every day-to-day budget with its own forecast: used up first, then those that run out soonest. `f` is null when scheduled records take all of it. */
 export function paceBudgets(months, month, today) {
   const when = ({ f }) => (!f ? '2' : f.gone ? '0' : f.runsOut ? `1${f.runsOut}` : '2');
